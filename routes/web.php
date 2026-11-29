@@ -149,7 +149,7 @@ Route::match(['get', 'post'], '/captive-portal/preview', function(\Illuminate\Ht
 
     // 4. Authenticated admin/reseller viewing their own portal
     if (!$tenantId && $user) {
-        $tenantId = (int) ($user->tenant_id ?: 1);
+        $tenantId = (int) ($user->tenant_id ?: (\App\Services\Tenant\TenantContext::isSuperAdmin($user) ? 1 : 0));
     }
 
     // 5. Hostname / subdomain resolution

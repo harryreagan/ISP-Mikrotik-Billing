@@ -27,9 +27,9 @@ trait BelongsToTenant
             }
         });
 
-        // 3. Prevent tenant_id tampering on updates unless Super Admin
+        // 3. Prevent tenant_id tampering on updates unless Super Admin (allow initial assignment if original was empty)
         static::updating(function ($model) {
-            if ($model->isDirty('tenant_id') && !TenantContext::isSuperAdmin()) {
+            if ($model->isDirty('tenant_id') && !empty($model->getOriginal('tenant_id')) && !TenantContext::isSuperAdmin()) {
                 $model->tenant_id = $model->getOriginal('tenant_id');
             }
         });

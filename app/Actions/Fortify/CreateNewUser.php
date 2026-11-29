@@ -79,6 +79,9 @@ class CreateNewUser implements CreatesNewUsers
 
                     $user->tenant_id = $tenantId;
                     $user->save();
+                    DB::table('users')->where('id', $user->id)->update(['tenant_id' => $tenantId]);
+                    session(['tenant_id' => $tenantId]);
+                    \App\Services\Tenant\TenantContext::setTenantId($tenantId);
                 } catch (\Throwable $e) {
                     \Illuminate\Support\Facades\Log::warning("Auto-create tenant failed for user {$user->id}: " . $e->getMessage());
                 }

@@ -44,10 +44,26 @@ class CaptivePortalCustomizer extends Component
     public $save_status = null;
     public $preview_device = 'mobile'; // 'mobile' (375px) or 'desktop'
 
+    protected function getTenantId(): int
+    {
+        $user = auth()->user();
+        if ($user && !empty($user->tenant_id)) {
+            return (int) $user->tenant_id;
+        }
+        $sessionTenant = session('impersonated_tenant_id') ?: session('tenant_id');
+        if (!empty($sessionTenant)) {
+            return (int) $sessionTenant;
+        }
+        if (\App\Services\Tenant\TenantContext::isSuperAdmin($user)) {
+            return 1;
+        }
+        return 0;
+    }
+
     public function mount()
     {
         $user = auth()->user();
-        $tenantId = $user ? ($user->tenant_id ?: 1) : 1;
+        $tenantId = $this->getTenantId();
         $tenantObj = \App\Models\Tenant::find($tenantId);
         $tenantName = $tenantObj?->name ?: 'My WiFi';
 
@@ -123,8 +139,7 @@ class CaptivePortalCustomizer extends Component
                 'template' => 'required|string|in:' . implode(',', $validKeys),
             ]);
 
-            $user = auth()->user();
-            $tenantId = $user ? ($user->tenant_id ?: 1) : 1;
+            $tenantId = $this->getTenantId();
 
             $domainsArray = array_values(array_filter(array_map('trim', explode(',', (string) $this->walled_garden_domains))));
 

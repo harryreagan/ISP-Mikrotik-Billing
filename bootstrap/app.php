@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->web(append: [
             \App\Http\Middleware\SetLocaleFromSession::class,
+            \App\Http\Middleware\EnsureTenantContext::class,
         ]);
         $middleware->append(CheckSiteStatus::class);
         $middleware->alias([

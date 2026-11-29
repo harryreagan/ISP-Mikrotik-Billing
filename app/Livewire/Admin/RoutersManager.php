@@ -106,7 +106,17 @@ class RoutersManager extends Component
     protected function getTenantId(): int
     {
         $user = auth()->user();
-        return $user?->tenant_id ?: (session('tenant_id') ?: (session('impersonated_tenant_id') ?: 1));
+        if ($user && !empty($user->tenant_id)) {
+            return (int) $user->tenant_id;
+        }
+        $sessionTenant = session('impersonated_tenant_id') ?: session('tenant_id');
+        if (!empty($sessionTenant)) {
+            return (int) $sessionTenant;
+        }
+        if (\App\Services\Tenant\TenantContext::isSuperAdmin($user)) {
+            return 1;
+        }
+        return 0;
     }
 
     /**

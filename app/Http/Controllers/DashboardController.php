@@ -30,8 +30,8 @@ class DashboardController extends Controller
         $availableYears = [2024, 2025, 2026, 2027];
 
         $user = auth()->user();
-        $isSuperAdmin = ($user && in_array(strtolower($user->role ?? ''), ['superadmin', 'super_admin'])) || ($user && empty($user->tenant_id));
-        $scopedTenantId = $isSuperAdmin ? null : (int) ($user->tenant_id ?: 1);
+        $isSuperAdmin = \App\Services\Tenant\TenantContext::isSuperAdmin($user);
+        $scopedTenantId = $isSuperAdmin ? null : (int) ($user?->tenant_id ?: (session('tenant_id') ?: 0));
 
         // Fetch unified, reconciled revenue from IspRevenueService (single source of truth)
         $revenueReport = \App\Services\IspRevenueService::getRevenueReport($scopedTenantId, $selectedYear);
@@ -151,7 +151,7 @@ class DashboardController extends Controller
                     ];
                 }
 
-                $tenantId = auth()->user()?->tenant_id ?: (session('tenant_id') ?: (session('impersonated_tenant_id') ?: 1));
+                $tenantId = $user?->tenant_id ?: (session('tenant_id') ?: ($isSuperAdmin ? 1 : 0));
                 $todayEat = Carbon::now('Africa/Nairobi')->toDateString();
 
                 $todayPaid = Schema::hasTable('collection_summaries')
@@ -240,7 +240,7 @@ class DashboardController extends Controller
         // Ensure all routers configured for THIS tenant (both online and offline) are listed with their telemetry
         try {
             if (Schema::hasTable('routers')) {
-                $tenantId = auth()->user()?->tenant_id ?: (session('tenant_id') ?: (session('impersonated_tenant_id') ?: 1));
+                $tenantId = $user?->tenant_id ?: (session('tenant_id') ?: ($isSuperAdmin ? 1 : 0));
 
                 $dbRouters = \App\Models\Router::where('tenant_id', $tenantId)
                     ->whereNotIn('status', ['pending', 'onboarding'])
@@ -374,7 +374,7 @@ class DashboardController extends Controller
 
         try {
             if (Schema::hasTable('hotspot_sales')) {
-                $tenantId = auth()->user()?->tenant_id ?: (session('tenant_id') ?: (session('impersonated_tenant_id') ?: 1));
+                $tenantId = $user?->tenant_id ?: (session('tenant_id') ?: ($isSuperAdmin ? 1 : 0));
                 $todayDate = Carbon::now('Africa/Nairobi')->toDateString();
 
                 $hsBase = DB::table('hotspot_sales');

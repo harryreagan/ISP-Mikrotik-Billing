@@ -35,6 +35,7 @@ class User extends Authenticatable implements HasAvatar, FilamentUser
      * @var array<int, string>
      */
     protected $fillable = [
+        'tenant_id',
         'name',
         'email',
         'phone',

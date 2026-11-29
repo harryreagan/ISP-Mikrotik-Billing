@@ -14,6 +14,7 @@ class PaymentChannel extends Model
     protected $table = 'isp_payment_channels';
 
     protected $fillable = [
+        'tenant_id',
         'user_id',
         'gateway',
         'channel_type',

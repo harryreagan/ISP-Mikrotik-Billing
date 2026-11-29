@@ -212,23 +212,27 @@ class PaymentGatewaysManager extends Component
             }
 
             // 3. Save into local tenant database
+            if (!$this->tenantId) {
+                $this->tenantId = auth()->user()?->tenant_id ?: (session('tenant_id') ?: session('impersonated_tenant_id') ?: 1);
+            }
+
             $isFirst = PaymentChannel::where('tenant_id', $this->tenantId)->count() === 0;
 
-            PaymentChannel::create([
-                'tenant_id'          => $this->tenantId,
-                'user_id'            => auth()->id(),
-                'gateway'            => 'payhero',
-                'channel_type'       => $this->channel_type,
-                'channel_name'       => $label,
-                'payhero_channel_id' => $payheroChannelId,
-                'short_code'         => $shortCode,
-                'account_number'     => $accountNo,
-                'bank_name'          => $this->channel_type === 'bank' ? $this->bank_name : null,
-                'bank_code'          => $this->channel_type === 'bank' ? $this->bank_code : null,
-                'is_default'         => $isFirst,
-                'is_active'          => true,
-                'status'             => 'active',
-            ]);
+            $channel = new PaymentChannel();
+            $channel->tenant_id          = $this->tenantId;
+            $channel->user_id            = auth()->id();
+            $channel->gateway            = 'payhero';
+            $channel->channel_type       = $this->channel_type;
+            $channel->channel_name       = $label;
+            $channel->payhero_channel_id = $payheroChannelId;
+            $channel->short_code         = $shortCode;
+            $channel->account_number     = $accountNo;
+            $channel->bank_name          = $this->channel_type === 'bank' ? $this->bank_name : null;
+            $channel->bank_code          = $this->channel_type === 'bank' ? $this->bank_code : null;
+            $channel->is_default         = $isFirst;
+            $channel->is_active          = true;
+            $channel->status             = 'active';
+            $channel->save();
 
             // Reset form
             $this->reset(['till_number', 'paybill_number', 'account_number', 'bank_name', 'bank_code', 'bank_search', 'channel_name']);

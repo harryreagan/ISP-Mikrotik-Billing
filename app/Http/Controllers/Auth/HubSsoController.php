@@ -90,20 +90,8 @@ class HubSsoController extends Controller
             }
         }
 
-        // If still not found, fallback to Super Admin user (Harry Reagan or first global admin)
         if (!$user) {
-            $user = User::where('email', 'harryreaganodhiambo@gmail.com')
-                ->orWhere('email', 'admin@hsmart.co.ke')
-                ->orWhereNull('tenant_id')
-                ->first();
-        }
-
-        if (!$user) {
-            $user = User::first();
-        }
-
-        if (!$user) {
-            return redirect()->route('login')->with('error', 'No administrator account found for this deployment.');
+            return redirect()->route('login')->with('error', 'Authentication failed: No valid account found for this ISP tenant.');
         }
 
         // Perform login and session setup

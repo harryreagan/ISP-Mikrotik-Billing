@@ -291,11 +291,22 @@ class CustomAuthController extends Controller
 
                     $user->tenant_id = $tenantId;
                     $user->save();
+                    \Illuminate\Support\Facades\DB::table('users')->where('id', $user->id)->update(['tenant_id' => $tenantId]);
+                    session(['tenant_id' => $tenantId]);
+                    \App\Services\Tenant\TenantContext::setTenantId($tenantId);
                 } catch (\Throwable $e) {
                     Log::warning("Tenant setup failed for registered user {$user->id}: " . $e->getMessage());
                 }
+            } else {
+                session(['tenant_id' => (int) $user->tenant_id]);
+                \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
             }
-            Auth::login($user, true);
+            if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
+        }
+
+        Auth::login($user, true);
         }
 
         session()->forget('pending_verification_email');
@@ -395,6 +406,16 @@ class CustomAuthController extends Controller
         }
         $user->save();
 
+        if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
+        }
+
+        if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
+        }
+
         Auth::login($user, true);
 
         $target = ($returnTo && str_starts_with($returnTo, '/')) ? url($returnTo) : route('dashboard');
@@ -445,7 +466,12 @@ class CustomAuthController extends Controller
             }
             $user->save();
 
-            Auth::login($user, true);
+            if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
+        }
+
+        Auth::login($user, true);
             return redirect()->intended(route('dashboard'));
         }
 
@@ -494,6 +520,9 @@ class CustomAuthController extends Controller
                 ]);
 
                 $user->tenant_id = $tenantId;
+                \Illuminate\Support\Facades\DB::table('users')->where('id', $user->id)->update(['tenant_id' => $tenantId]);
+                session(['tenant_id' => $tenantId]);
+                \App\Services\Tenant\TenantContext::setTenantId($tenantId);
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning("Tenant setup failed for Google user: " . $e->getMessage());
             }
@@ -501,9 +530,19 @@ class CustomAuthController extends Controller
 
         $user->save();
 
+        if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
+        }
+
         // Assign default Admin role
         if (Role::where('name', 'Admin')->exists()) {
             $user->assignRole('Admin');
+        }
+
+        if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
         }
 
         Auth::login($user, true);
@@ -589,6 +628,11 @@ class CustomAuthController extends Controller
         } elseif (!$isEmail && is_null($user->phone_verified_at)) {
             $user->phone_verified_at = now();
             $user->save();
+        }
+
+        if (!empty($user->tenant_id)) {
+            session(['tenant_id' => (int) $user->tenant_id]);
+            \App\Services\Tenant\TenantContext::setTenantId((int) $user->tenant_id);
         }
 
         Auth::login($user, true);

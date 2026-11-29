@@ -50,13 +50,17 @@ class SmsSettingsManager extends Component
     protected function resolveTenantId(): int
     {
         $user = auth()->user();
-        $tenantId = $user?->tenant_id ?: (session('tenant_id') ?: session('impersonated_tenant_id'));
-        if (!$tenantId || !\Illuminate\Support\Facades\DB::table('tenants')->where('id', $tenantId)->exists()) {
-            $tenantId = \Illuminate\Support\Facades\DB::table('tenants')->where('is_active', 1)->value('id')
-                     ?: \Illuminate\Support\Facades\DB::table('tenants')->value('id')
-                     ?: 1;
+        if ($user && !empty($user->tenant_id)) {
+            return (int) $user->tenant_id;
         }
-        return (int) $tenantId;
+        $sessionTenant = session('impersonated_tenant_id') ?: session('tenant_id');
+        if (!empty($sessionTenant)) {
+            return (int) $sessionTenant;
+        }
+        if (\App\Services\Tenant\TenantContext::isSuperAdmin($user)) {
+            return (int) (\Illuminate\Support\Facades\DB::table('tenants')->where('is_active', 1)->value('id') ?: 1);
+        }
+        return 0;
     }
 
     public function mount()
