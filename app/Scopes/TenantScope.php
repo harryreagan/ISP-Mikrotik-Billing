@@ -28,12 +28,12 @@ class TenantScope implements Scope
 
         self::$resolving = true;
         try {
-            // 3. If user is Super Admin and no specific tenant explicitly configured, bypass scope
-            if (TenantContext::isSuperAdmin() && !TenantContext::isTenantExplicitlySet()) {
+            $tenantId = TenantContext::getTenantId();
+
+            // 3. If user is Super Admin and no tenant is active/selected, allow global view
+            if (TenantContext::isSuperAdmin() && $tenantId === null) {
                 return;
             }
-
-            $tenantId = TenantContext::getTenantId();
 
             // 4. FAIL CLOSED: If no tenant context exists, return NO rows (1 = 0)
             if ($tenantId === null) {
@@ -41,7 +41,7 @@ class TenantScope implements Scope
                 return;
             }
 
-            // 5. Normal tenant scoping
+            // 5. Strict Tenant Scoping: Force isolation to active tenant
             $builder->where($model->qualifyColumn('tenant_id'), $tenantId);
         } finally {
             self::$resolving = false;
