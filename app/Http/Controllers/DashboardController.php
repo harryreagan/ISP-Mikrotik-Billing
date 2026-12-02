@@ -250,17 +250,18 @@ class DashboardController extends Controller
 
                 foreach ($dbRouters as $r) {
                     $rName = $r->name ?: ($r->router_name ?: ('Router #' . $r->id));
-                    // Use cached telemetry + recent heartbeat/poll from DB for blazing-fast page load without blocking network calls
-                    $hasRecentHeartbeat = ($r->last_seen_at && $r->last_seen_at->gt(now()->subMinutes(15)))
-                        || ($r->last_polled_at && $r->last_polled_at->gt(now()->subMinutes(15)));
+                    // Ground-truth online check: status must not be 'offline' AND last_seen_at / last_successful_sync_at must be within 5 minutes
                     $stLower = strtolower((string) ($r->status ?? ($r->action ?? '')));
-                    $isOnline = $hasRecentHeartbeat || (
-                        in_array($stLower, ['online', 'connected', 'ready', 'active', 'degraded'], true) &&
-                        (empty($r->last_seen_at) || $r->last_seen_at->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15))))
-                    );
-                    $latestSeen = ($r->last_polled_at && (!$r->last_seen_at || $r->last_polled_at->gt($r->last_seen_at)))
-                        ? $r->last_polled_at
+                    $lastSuccessAt = ($r->last_successful_sync_at && (!$r->last_seen_at || $r->last_successful_sync_at->gt($r->last_seen_at)))
+                        ? $r->last_successful_sync_at
                         : $r->last_seen_at;
+                    $hasRecentSeen = $lastSuccessAt && $lastSuccessAt->gt(now()->subMinutes(5));
+                    $isOnline = ($stLower !== 'offline') && (
+                        $hasRecentSeen ||
+                        in_array($stLower, ['online', 'connected', 'ready', 'active'], true) &&
+                        ($r->updated_at && $r->updated_at->gt(now()->subMinutes(5)) && empty($lastSuccessAt))
+                    );
+                    $latestSeen = $lastSuccessAt;
                     $connType = $r->vpn_ip ? 'WireGuard' : 'API';
 
                     $portRoles = is_array($r->port_roles) ? $r->port_roles : [];

@@ -82,7 +82,7 @@ class IspAuditAndRepairTest extends TestCase
             'api_port'     => 8728,
             'api_user'     => 'hs_api',
             'api_password' => 'plain_test_pass',
-            'status'       => 'offline',
+            'status'       => 'online',
             'last_seen_at' => now()->subSeconds(51),
             'cpu_load'     => 88,
             'memory_load'  => 85,
