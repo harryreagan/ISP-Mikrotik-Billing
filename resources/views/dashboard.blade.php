@@ -503,7 +503,7 @@
         <div class="col-12 d-flex flex-fill">
             <x-ui.card :title="__('Recent transactions')" :padding="false" class="w-100 overflow-hidden">
                 <x-slot:actions>
-                    <a href="{{ route('transactions') }}" class="btn btn-sm btn-outline-primary">
+                    <a href="{{ \Illuminate\Support\Facades\Route::has('admin.transactions') ? route('admin.transactions') : url('/admin/transactions') }}" class="btn btn-sm btn-outline-primary">
                         <i class="bi bi-receipt me-1"></i>{{ __('View all transactions') }}
                     </a>
                 </x-slot:actions>
