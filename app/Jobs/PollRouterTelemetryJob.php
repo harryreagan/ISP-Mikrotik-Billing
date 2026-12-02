@@ -50,7 +50,7 @@ class PollRouterTelemetryJob implements ShouldQueue
         $pass = $this->decryptRouterPassword($router->api_password ?: $router->password);
 
         try {
-            $api = new MikrotikApiService($host, $port, $user, $pass, 6);
+            $api = new MikrotikApiService($host, $port, $user, $pass, 10);
 
             // 1. Resource query (CPU, Memory, Uptime, Version, Board)
             $res = $api->executeCommand('/system/resource/print');
@@ -69,8 +69,8 @@ class PollRouterTelemetryJob implements ShouldQueue
                 $hsActive = $api->executeCommand('/ip/hotspot/active/print');
                 $hsCount = is_array($hsActive) ? count($hsActive) : 0;
 
-                // 3. Active PPPoE sessions count
-                $pppoeActive = $api->executeCommand('/interface/pppoe-server/print');
+                // 3. Active PPPoE sessions count (/ppp/active/print)
+                $pppoeActive = $api->executeCommand('/ppp/active/print');
                 $pppoeCount = is_array($pppoeActive) ? count($pppoeActive) : 0;
 
                 // 4. Traffic bytes
@@ -84,17 +84,25 @@ class PollRouterTelemetryJob implements ShouldQueue
                     }
                 }
 
-                // 5. Update Router Record
+                // 5. Update Router Record (including cached session counts and memory)
+                $portRoles = is_array($router->port_roles) ? $router->port_roles : [];
+                $portRoles['active_hs'] = $hsCount;
+                $portRoles['active_ppp'] = $pppoeCount;
+                $portRoles['active_total'] = $hsCount + $pppoeCount;
+
                 $router->updateQuietly([
-                    'status'                     => 'online',
-                    'cpu_load'                   => $cpuLoad,
-                    'memory_load'                => $memPercent,
-                    'uptime'                     => $uptime,
-                    'version'                    => $version,
-                    'model'                      => $board,
-                    'last_seen_at'               => now(),
-                    'last_polled_at'             => now(),
-                    'last_successful_sync_at'    => now(),
+                    'status'                  => 'online',
+                    'cpu_load'                => $cpuLoad,
+                    'memory_load'             => $memPercent,
+                    'total_memory'            => $totalMem,
+                    'free_memory'             => $freeMem,
+                    'uptime'                  => $uptime,
+                    'version'                 => $version,
+                    'model'                   => $board,
+                    'port_roles'              => $portRoles,
+                    'last_seen_at'            => now(),
+                    'last_polled_at'          => now(),
+                    'last_successful_sync_at' => now(),
                 ]);
 
                 // 6. Record Telemetry Snapshot
@@ -168,6 +176,16 @@ class PollRouterTelemetryJob implements ShouldQueue
 
     protected function handleRouterOffline(Router $router, string $reason): void
     {
+        // Do not mark a router offline on a single API poll timeout if its /router-hello heartbeat was seen within 5 minutes
+        if ($router->last_seen_at && $router->last_seen_at->gt(now()->subMinutes(5))) {
+            $router->updateQuietly([
+                'status'         => 'online',
+                'last_polled_at' => now(),
+            ]);
+            Log::warning("[PollRouterTelemetryJob] API poll failed for {$router->name} ({$reason}), but heartbeat was seen " . $router->last_seen_at->diffForHumans() . "; keeping online.");
+            return;
+        }
+
         $router->updateQuietly([
             'status'         => 'offline',
             'last_polled_at' => now(),

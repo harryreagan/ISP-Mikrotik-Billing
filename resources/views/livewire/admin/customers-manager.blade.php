@@ -237,6 +237,32 @@
                             {{-- Actions --}}
                             <td class="text-end pe-4">
                                 <div class="d-inline-flex gap-1">
+                                    {{-- Details & History --}}
+                                    <button type="button"
+                                            wire:click="openDetailsModal({{ $customer->id }})"
+                                            class="btn btn-outline-info btn-sm px-2"
+                                            title="View connection, session & payment history">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+
+                                    {{-- Renew Subscription --}}
+                                    <button type="button"
+                                            wire:click="renewCustomer({{ $customer->id }})"
+                                            wire:confirm="Renew subscription for {{ $customer->customer_name }}?"
+                                            class="btn btn-outline-primary btn-sm px-2"
+                                            title="Renew subscription">
+                                        <i class="bi bi-arrow-clockwise"></i>
+                                    </button>
+
+                                    {{-- Reset Password --}}
+                                    <button type="button"
+                                            wire:click="resetCustomerPassword({{ $customer->id }})"
+                                            wire:confirm="Reset password for {{ $customer->customer_name }} and push to router?"
+                                            class="btn btn-outline-secondary btn-sm px-2"
+                                            title="Reset password">
+                                        <i class="bi bi-key"></i>
+                                    </button>
+
                                     {{-- Remind Button (Sends SMS Reminder) --}}
                                     <button type="button" 
                                             wire:click="sendPaymentReminder({{ $customer->id }})" 
@@ -392,10 +418,28 @@
                                 </div>
                             </div>
 
-                            <div class="mb-2">
-                                <label class="form-label">Initial validity period (days) <span class="text-danger">*</span></label>
-                                <input type="number" wire:model="new_validity_days" class="form-control" min="1" max="365" required>
-                                <div class="form-text small">Account will be due for renewal {{ $new_validity_days }} days from today.</div>
+                            <div class="row g-3 mb-2">
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label">Initial validity period (days) <span class="text-danger">*</span></label>
+                                    <input type="number" wire:model="new_validity_days" class="form-control" min="1" max="365" required>
+                                    <div class="form-text small">Due {{ $new_validity_days }} days from today.</div>
+                                </div>
+                                @if($new_type === 'pppoe')
+                                    <div class="col-12 col-md-4">
+                                        <label class="form-label">IP Allocation</label>
+                                        <select wire:model.live="new_ip_mode" class="form-select">
+                                            <option value="dynamic">Dynamic (IP Pool)</option>
+                                            <option value="static">Static IP</option>
+                                        </select>
+                                    </div>
+                                    @if($new_ip_mode === 'static')
+                                        <div class="col-12 col-md-4">
+                                            <label class="form-label">Static IP Address <span class="text-danger">*</span></label>
+                                            <input type="text" wire:model="new_static_ip" class="form-control font-monospace @error('new_static_ip') is-invalid @enderror" placeholder="10.20.0.50">
+                                            @error('new_static_ip') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                                        </div>
+                                    @endif
+                                @endif
                             </div>
                         </div>
 
@@ -434,7 +478,7 @@
                             <div class="row g-3 mb-3">
                                 <div class="col-12 col-md-4">
                                     <label class="form-label">Service type</label>
-                                    <select wire:model="edit_type" class="form-select">
+                                    <select wire:model.live="edit_type" class="form-select">
                                         <option value="pppoe">PPPoE</option>
                                         <option value="hotspot">Hotspot</option>
                                     </select>
@@ -449,13 +493,14 @@
                                     </select>
                                 </div>
                                 <div class="col-12 col-md-4">
-                                    <label class="form-label">Internet package</label>
-                                    <select wire:model="edit_package_id" class="form-select">
-                                        <option value="">Select package</option>
-                                        @foreach($packages as $p)
+                                    <label class="form-label">Internet package ({{ strtoupper($edit_type) }})</label>
+                                    <select wire:model="edit_package_id" class="form-select @error('edit_package_id') is-invalid @enderror">
+                                        <option value="">Select {{ strtoupper($edit_type) }} package</option>
+                                        @foreach($editPackages as $p)
                                             <option value="{{ $p->id }}">{{ $p->name }} (KES {{ number_format($p->price, 0) }})</option>
                                         @endforeach
                                     </select>
+                                    @error('edit_package_id') <div class="invalid-feedback">{{ $message }}</div> @enderror
                                 </div>
                             </div>
 
@@ -471,7 +516,7 @@
                             </div>
 
                             <div class="row g-3 mb-2">
-                                <div class="col-12 col-md-6">
+                                <div class="col-12 col-md-4">
                                     <label class="form-label">Account status</label>
                                     <select wire:model="edit_status" class="form-select">
                                         <option value="active">Active</option>
@@ -479,10 +524,26 @@
                                         <option value="inactive">Inactive</option>
                                     </select>
                                 </div>
-                                <div class="col-12 col-md-6">
+                                <div class="col-12 col-md-4">
                                     <label class="form-label">Expiry / renewal date</label>
                                     <input type="date" wire:model="edit_expiry_date" class="form-control">
                                 </div>
+                                @if($edit_type === 'pppoe')
+                                    <div class="col-12 col-md-4">
+                                        <label class="form-label">IP Allocation</label>
+                                        <select wire:model.live="edit_ip_mode" class="form-select">
+                                            <option value="dynamic">Dynamic (IP Pool)</option>
+                                            <option value="static">Static IP</option>
+                                        </select>
+                                    </div>
+                                    @if($edit_ip_mode === 'static')
+                                        <div class="col-12 col-md-6">
+                                            <label class="form-label">Static IP Address</label>
+                                            <input type="text" wire:model="edit_static_ip" class="form-control font-monospace @error('edit_static_ip') is-invalid @enderror" placeholder="10.20.0.50">
+                                            @error('edit_static_ip') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                                        </div>
+                                    @endif
+                                @endif
                             </div>
                         </div>
 
@@ -491,6 +552,65 @@
                             <x-ui.button type="submit" variant="primary">Save changes</x-ui.button>
                         </div>
                     </form>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- SUBSCRIBER DETAILS & HISTORY MODAL --}}
+    @if(($showDetailsModal ?? false) && !empty($detailsData))
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 1055;">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold">
+                            <i class="bi bi-person-badge me-2 text-primary"></i>{{ $detailsData['name'] }} ({{ $detailsData['service_type'] }})
+                        </h5>
+                        <button type="button" class="btn-close" wire:click="closeDetailsModal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4"><strong>Username:</strong> <span class="font-monospace">{{ $detailsData['username'] }}</span></div>
+                            <div class="col-md-4"><strong>Package:</strong> {{ $detailsData['package'] }}</div>
+                            <div class="col-md-4"><strong>Router:</strong> {{ $detailsData['router'] }}</div>
+                            <div class="col-md-4"><strong>IP Mode:</strong> <span class="font-monospace">{{ $detailsData['static_ip'] }}</span></div>
+                            <div class="col-md-4"><strong>Connection:</strong> {{ $detailsData['is_online'] ? 'Online' : 'Offline' }} ({{ $detailsData['status'] }})</div>
+                            <div class="col-md-4"><strong>Uptime:</strong> {{ $detailsData['uptime'] }}</div>
+                            <div class="col-md-4"><strong>Last Logout:</strong> {{ $detailsData['last_logout'] }}</div>
+                            <div class="col-md-4"><strong>Disconnect Reason:</strong> {{ $detailsData['disconnect_reason'] }}</div>
+                            <div class="col-md-4"><strong>Expires:</strong> {{ $detailsData['expiry'] }}</div>
+                        </div>
+                        <h6 class="fw-bold mb-2">Recent Payment History</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Receipt / Ref</th>
+                                        <th>Method</th>
+                                        <th>Amount (KES)</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($detailsData['payments'] as $pay)
+                                        <tr>
+                                            <td>{{ $pay['date'] }}</td>
+                                            <td class="font-monospace">{{ $pay['transaction_id'] }}</td>
+                                            <td>{{ $pay['method'] }}</td>
+                                            <td>{{ number_format($pay['amount'], 2) }}</td>
+                                            <td>{{ strtoupper($pay['status']) }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="5" class="text-center text-muted">No recorded payments yet.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <x-ui.button variant="secondary" wire:click="closeDetailsModal">Close</x-ui.button>
+                    </div>
                 </div>
             </div>
         </div>

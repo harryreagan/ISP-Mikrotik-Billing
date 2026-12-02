@@ -41,9 +41,13 @@ return new class extends Migration
             ");
 
             // For existing rows where validity_expires_at is null, copy expires_at or add 30 days
+            $dateAddExpr = DB::getDriverName() === 'sqlite'
+                ? "datetime(created_at, '+30 days')"
+                : "DATE_ADD(created_at, INTERVAL 30 DAY)";
+
             DB::statement("
                 UPDATE prepaid_users 
-                SET validity_expires_at = COALESCE(expires_at, DATE_ADD(created_at, INTERVAL 30 DAY))
+                SET validity_expires_at = COALESCE(expires_at, {$dateAddExpr})
                 WHERE validity_expires_at IS NULL
             ");
 
@@ -54,7 +58,7 @@ return new class extends Migration
                 WHERE type = 'hotspot' 
                   AND status = 'expired' 
                   AND (used_seconds IS NULL OR used_seconds < total_duration_seconds)
-                  AND (validity_expires_at IS NULL OR validity_expires_at > NOW())
+                  AND (validity_expires_at IS NULL OR validity_expires_at > CURRENT_TIMESTAMP)
             ");
         }
 

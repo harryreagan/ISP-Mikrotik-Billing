@@ -69,6 +69,31 @@ class PackageList extends Model
     }
 
     /**
+     * Strictly filter packages by service type ('hotspot' vs 'pppoe'/'static').
+     */
+    public function scopeForServiceType($query, string $serviceType)
+    {
+        $normalized = strtolower(trim($serviceType));
+        if ($normalized === 'hotspot') {
+            return $query->where('type', 'hotspot');
+        }
+        return $query->where('type', 'pppoe');
+    }
+
+    /**
+     * Check whether this package is valid for the given service type.
+     */
+    public function isCompatibleWithService(string $serviceType): bool
+    {
+        $normalizedService = strtolower(trim($serviceType));
+        $pkgType = strtolower(trim((string) ($this->type ?? '')));
+        if ($normalizedService === 'hotspot') {
+            return $pkgType === 'hotspot';
+        }
+        return $pkgType === 'pppoe';
+    }
+
+    /**
      * Many-to-many relationship with Routers.
      */
     public function routers()

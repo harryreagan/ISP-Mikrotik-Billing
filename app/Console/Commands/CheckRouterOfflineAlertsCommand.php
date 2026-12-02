@@ -30,10 +30,13 @@ class CheckRouterOfflineAlertsCommand extends Command
             $tenantId = (int) ($router->tenant_id ?: 1);
 
             // Determine if router is online
-            // Online criteria: status is 'online' AND last_seen_at within last 10 minutes
-            $isOnline = ($router->status === 'online') &&
-                        $router->last_seen_at &&
-                        Carbon::parse($router->last_seen_at)->gte(now()->subMinutes(10));
+            // Online criteria: recent heartbeat within 5 minutes OR (status is 'online' AND last_seen_at within 10 minutes)
+            $hasRecentHeartbeat = $router->last_seen_at && Carbon::parse($router->last_seen_at)->gte(now()->subMinutes(5));
+            $isOnline = $hasRecentHeartbeat || (
+                ($router->status === 'online') &&
+                $router->last_seen_at &&
+                Carbon::parse($router->last_seen_at)->gte(now()->subMinutes(10))
+            );
 
             // Check for existing unresolved offline alert
             $existingAlert = DB::table('isp_router_alerts')

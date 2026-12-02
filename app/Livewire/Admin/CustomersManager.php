@@ -42,6 +42,8 @@ class CustomersManager extends Component
     public string $new_username = '';
     public string $new_password = '';
     public int $new_validity_days = 30;
+    public string $new_ip_mode = 'dynamic'; // 'dynamic' or 'static'
+    public string $new_static_ip = '';
 
     // Edit Customer Modal State
     public bool $showEditModal = false;
@@ -55,12 +57,18 @@ class CustomersManager extends Component
     public string $edit_password = '';
     public string $edit_status = 'active';
     public ?string $edit_expiry_date = null;
+    public string $edit_ip_mode = 'dynamic';
+    public string $edit_static_ip = '';
+
+    // Subscriber Details / History Modal
+    public bool $showDetailsModal = false;
+    public ?array $detailsData = null;
 
     protected $paginationTheme = 'bootstrap';
 
     protected function rules(): array
     {
-        return [
+        $rules = [
             'new_name'          => 'required|string|min:2|max:100',
             'new_phone'         => 'required|string|min:9|max:15',
             'new_type'          => 'required|in:pppoe,hotspot',
@@ -70,6 +78,10 @@ class CustomersManager extends Component
             'new_password'      => 'required|string|min:4|max:64',
             'new_validity_days' => 'required|integer|min:1|max:365',
         ];
+        if ($this->new_type === 'pppoe' && $this->new_ip_mode === 'static') {
+            $rules['new_static_ip'] = 'required|ip';
+        }
+        return $rules;
     }
 
     public function updatingSearch()
@@ -766,6 +778,16 @@ class CustomersManager extends Component
         $router = Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('deleted_at')->where('id', $this->new_router_id)->first();
         $package = PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('id', $this->new_package_id)->first();
 
+        if (!$package || !$package->isCompatibleWithService($this->new_type)) {
+            $this->addError('new_package_id', 'Selected package is not valid for ' . strtoupper($this->new_type) . ' service.');
+            return;
+        }
+
+        $staticIp = ($this->new_type === 'pppoe' && $this->new_ip_mode === 'static' && !empty($this->new_static_ip))
+            ? trim($this->new_static_ip)
+            : null;
+        $profileName = $package->package ?: ($package->name ?: 'default');
+
         // 0. Ensure router is in legacy router_lists as safety fallback
         if ($router) {
             try {
@@ -791,14 +813,15 @@ class CustomersManager extends Component
 
             // 1. Create PPP Secret
             $secret = PPPSecrets::create([
-                'tenant_id'   => $tenantId,
-                'router_id'   => $router?->id,
-                'router_name' => $router?->name ?: 'Main Gateway',
-                'username'    => strtolower(trim($this->new_username)),
-                'password'    => $this->new_password,
-                'service'     => $this->new_type,
-                'profile'     => $package?->name ?: 'default',
-                'status'      => 'active',
+                'tenant_id'     => $tenantId,
+                'router_id'     => $router?->id,
+                'router_name'   => $router?->name ?: 'Main Gateway',
+                'username'      => strtolower(trim($this->new_username)),
+                'password'      => $this->new_password,
+                'service'       => $this->new_type,
+                'profile'       => $profileName,
+                'ppp_remote_ip' => $staticIp,
+                'status'        => 'active',
             ]);
 
             // 2. Create Customer Record
@@ -856,24 +879,34 @@ class CustomersManager extends Component
 
                 if ($this->new_type === 'hotspot') {
                     $existing = $api->executeCommand('/ip/hotspot/user/print', [], ['name' => $secret->username]);
-                    if (empty($existing) || !is_array($existing)) {
-                        $api->executeCommand('/ip/hotspot/user/add', [
-                            'name'     => $secret->username,
-                            'password' => $secret->password,
-                            'profile'  => $package?->name ?: 'default',
-                            'comment'  => "HSmart {$uniqueId} ({$this->new_name})",
-                        ]);
+                    $payload = [
+                        'name'     => $secret->username,
+                        'password' => $secret->password,
+                        'profile'  => $profileName,
+                        'comment'  => "HSmart {$uniqueId} ({$this->new_name})",
+                    ];
+                    if (is_array($existing) && !empty($existing[0]['.id'])) {
+                        $api->executeCommand('/ip/hotspot/user/set', $payload, ['.id' => $existing[0]['.id']]);
+                    } else {
+                        $api->executeCommand('/ip/hotspot/user/add', $payload);
                     }
                 } else {
                     $existing = $api->executeCommand('/ppp/secret/print', [], ['name' => $secret->username]);
-                    if (empty($existing) || !is_array($existing)) {
-                        $api->executeCommand('/ppp/secret/add', [
-                            'name'     => $secret->username,
-                            'password' => $secret->password,
-                            'service'  => 'pppoe',
-                            'profile'  => $package?->name ?: 'default',
-                            'comment'  => "HSmart {$uniqueId} ({$this->new_name})",
-                        ]);
+                    $payload = [
+                        'name'     => $secret->username,
+                        'password' => $secret->password,
+                        'service'  => 'pppoe',
+                        'profile'  => $profileName,
+                        'disabled' => 'no',
+                        'comment'  => "HSmart {$uniqueId} ({$this->new_name})",
+                    ];
+                    if ($staticIp) {
+                        $payload['remote-address'] = $staticIp;
+                    }
+                    if (is_array($existing) && !empty($existing[0]['.id'])) {
+                        $api->executeCommand('/ppp/secret/set', $payload, ['.id' => $existing[0]['.id']]);
+                    } else {
+                        $api->executeCommand('/ppp/secret/add', $payload);
                     }
                 }
             } catch (\Throwable $e) {
@@ -925,6 +958,8 @@ class CustomersManager extends Component
         $secret = $customer->pppUser;
         $this->edit_username = $secret?->username ?: '';
         $this->edit_password = $secret?->password ?: '';
+        $this->edit_ip_mode = !empty($secret?->ppp_remote_ip) ? 'static' : 'dynamic';
+        $this->edit_static_ip = $secret?->ppp_remote_ip ?: '';
 
         $billing = BillingInfo::where('customer_bill_unique_id', $customer->customer_unique_id)->first();
         $this->edit_expiry_date = $billing?->auto_disable_date ? Carbon::parse($billing->auto_disable_date)->format('Y-m-d') : null;
@@ -940,7 +975,7 @@ class CustomersManager extends Component
     }
 
     /**
-     * Update Customer
+     * Update Customer and synchronize changes (password, profile, status, static IP) to MikroTik.
      */
     public function updateCustomer()
     {
@@ -955,8 +990,22 @@ class CustomersManager extends Component
             return;
         }
 
+        if ($this->edit_type === 'pppoe' && $this->edit_ip_mode === 'static') {
+            $this->validate(['edit_static_ip' => 'required|ip']);
+        }
+
         $package = PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('id', $this->edit_package_id)->first();
+        if ($package && !$package->isCompatibleWithService($this->edit_type)) {
+            $this->addError('edit_package_id', 'Selected package is not valid for ' . strtoupper($this->edit_type) . ' service.');
+            return;
+        }
+
         $router = Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('deleted_at')->where('id', $this->edit_router_id)->first();
+        $staticIp = ($this->edit_type === 'pppoe' && $this->edit_ip_mode === 'static' && !empty($this->edit_static_ip))
+            ? trim($this->edit_static_ip)
+            : null;
+        $profileName = $package?->package ?: ($package?->name ?: 'default');
+        $oldUsername = $customer->pppUser?->username;
 
         $customer->update([
             'customer_name' => $this->edit_name,
@@ -969,11 +1018,13 @@ class CustomersManager extends Component
 
         if ($customer->pppUser) {
             $customer->pppUser->update([
-                'router_name' => $router?->name ?: $customer->pppUser->router_name,
-                'username'    => $this->edit_username,
-                'password'    => $this->edit_password,
-                'profile'     => $package?->name ?: 'default',
-                'status'      => $this->edit_status === 'suspended' ? 'disabled' : 'active',
+                'router_name'   => $router?->name ?: $customer->pppUser->router_name,
+                'username'      => strtolower(trim($this->edit_username)),
+                'password'      => $this->edit_password,
+                'service'       => $this->edit_type,
+                'profile'       => $profileName,
+                'ppp_remote_ip' => $staticIp,
+                'status'        => $this->edit_status === 'suspended' ? 'disabled' : 'active',
             ]);
         }
 
@@ -993,9 +1044,269 @@ class CustomersManager extends Component
             $package,
             $this->edit_expiry_date ? Carbon::parse($this->edit_expiry_date)->endOfDay() : null
         );
+        if ($staticIp) {
+            PrepaidUser::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->where('customer_id', $customer->id)
+                ->update(['ip_address' => $staticIp]);
+        }
 
-        session()->flash('success', "Customer {$this->edit_name} updated successfully.");
+        // Sync changes to MikroTik router
+        if ($router) {
+            $this->syncCustomerToMikrotik($customer->fresh(), $router, $package, $oldUsername);
+        }
+
+        session()->flash('success', "Customer {$this->edit_name} updated and synced.");
         $this->closeEditModal();
+    }
+
+    /**
+     * Renew a customer subscription (extends expiry by package validity, activates & syncs to router).
+     */
+    public function renewCustomer(int $customerId, int $days = 30): void
+    {
+        $tenantId = $this->getTenantId();
+        $customer = CustomersInfo::withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $tenantId)
+            ->with(['pppUser', 'package'])
+            ->find($customerId);
+
+        if (!$customer) {
+            return;
+        }
+
+        $pkg = $customer->package;
+        if ($pkg) {
+            $val = (int) ($pkg->validity_value ?: ($pkg->duration_value ?: 30));
+            $unit = strtolower((string) ($pkg->validity_unit ?: ($pkg->duration_unit ?: 'days')));
+            $dur = \App\Services\MikrotikDuration::parse($val, $unit);
+            $seconds = max(86400, (int) ($dur['seconds'] ?? ($days * 86400)));
+        } else {
+            $seconds = $days * 86400;
+        }
+
+        $billing = BillingInfo::withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $tenantId)
+            ->where('customer_bill_unique_id', $customer->customer_unique_id)
+            ->first();
+
+        $baseDate = ($billing?->auto_disable_date && Carbon::parse($billing->auto_disable_date)->isFuture())
+            ? Carbon::parse($billing->auto_disable_date)
+            : now();
+        $newExpiry = $baseDate->copy()->addSeconds($seconds);
+
+        $customer->update(['status' => 'active']);
+        if ($customer->pppUser) {
+            $customer->pppUser->update(['status' => 'active']);
+        }
+        if ($billing) {
+            $billing->update([
+                'auto_disable_date' => $newExpiry,
+                'paid_date'         => now(),
+                'due_amount'        => 0,
+            ]);
+        }
+
+        PrepaidUser::upsertFromCustomer($customer->fresh(), $customer->pppUser, $pkg, $newExpiry);
+
+        $router = $customer->router_id
+            ? Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($customer->router_id)
+            : null;
+        if ($router) {
+            $this->syncCustomerToMikrotik($customer->fresh(), $router, $pkg);
+        }
+
+        session()->flash('success', "Subscription for {$customer->customer_name} renewed until " . $newExpiry->format('M d, Y') . '.');
+    }
+
+    /**
+     * Reset subscriber password in DB and push immediately to MikroTik.
+     */
+    public function resetCustomerPassword(int $customerId): void
+    {
+        $tenantId = $this->getTenantId();
+        $customer = CustomersInfo::withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $tenantId)
+            ->with(['pppUser', 'package'])
+            ->find($customerId);
+
+        if (!$customer || !$customer->pppUser) {
+            session()->flash('error', 'Subscriber account credentials not found.');
+            return;
+        }
+
+        $newPassword = Str::random(8);
+        $customer->pppUser->update(['password' => $newPassword]);
+
+        PrepaidUser::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('customer_id', $customer->id)
+            ->update(['password' => $newPassword]);
+
+        $router = $customer->router_id
+            ? Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($customer->router_id)
+            : null;
+        if ($router) {
+            $this->syncCustomerToMikrotik($customer->fresh(), $router, $customer->package);
+        }
+
+        session()->flash('success', "Password reset for {$customer->pppUser->username}. New password: {$newPassword}");
+    }
+
+    /**
+     * Open subscriber details modal with connection status, uptime/session history, and payment history.
+     */
+    public function openDetailsModal(int $customerId): void
+    {
+        $tenantId = $this->getTenantId();
+        $customer = CustomersInfo::withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $tenantId)
+            ->with(['pppUser', 'package', 'router'])
+            ->find($customerId);
+
+        if (!$customer) {
+            return;
+        }
+
+        $billing = BillingInfo::withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $tenantId)
+            ->where('customer_bill_unique_id', $customer->customer_unique_id)
+            ->first();
+
+        $prepaid = PrepaidUser::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where(function ($q) use ($customer) {
+                $q->where('customer_id', $customer->id);
+                if ($customer->pppUser?->username) {
+                    $q->orWhere('username', $customer->pppUser->username);
+                }
+            })
+            ->first();
+
+        $payments = \App\Models\CollectionSummary::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where(function ($q) use ($customer) {
+                $q->where('customer_collection_unique_id', $customer->customer_unique_id);
+                if ($customer->pppUser?->username) {
+                    $q->orWhere('customer_collection_unique_id', $customer->pppUser->username);
+                }
+                if ($customer->mobile) {
+                    $q->orWhere('phone', $customer->mobile);
+                }
+            })
+            ->latest('collection_date')
+            ->limit(15)
+            ->get()
+            ->map(fn($p) => [
+                'date'           => $p->collection_date ? Carbon::parse($p->collection_date)->format('M d, Y H:i') : '-',
+                'amount'         => (float) $p->collection_amount,
+                'method'         => $p->payment_method ?: $p->payment_type,
+                'transaction_id' => $p->transaction_id,
+                'status'         => $p->payment_status ?: 'paid',
+            ])
+            ->toArray();
+
+        $this->detailsData = [
+            'id'           => $customer->id,
+            'name'         => $customer->customer_name,
+            'unique_id'    => $customer->customer_unique_id,
+            'phone'        => $customer->mobile,
+            'service_type' => strtoupper($customer->service_type ?: 'pppoe'),
+            'username'     => $customer->pppUser?->username ?: '-',
+            'package'      => $customer->package?->package ?: ($customer->pppUser?->profile ?: '-'),
+            'router'       => $customer->router?->name ?: ($customer->pppUser?->router_name ?: '-'),
+            'static_ip'    => $customer->pppUser?->ppp_remote_ip ?: 'Dynamic (Pool)',
+            'status'       => $customer->status ?: 'active',
+            'is_online'    => (bool) ($prepaid?->is_online),
+            'uptime'       => $customer->pppUser?->uptime ?: ($prepaid?->uptime ?: '-'),
+            'last_logout'  => $customer->pppUser?->last_logged_out ?: '-',
+            'disconnect_reason' => $customer->pppUser?->last_disconnect_reason ?: '-',
+            'expiry'       => $billing?->auto_disable_date ? Carbon::parse($billing->auto_disable_date)->format('M d, Y H:i') : '-',
+            'payments'     => $payments,
+        ];
+        $this->showDetailsModal = true;
+    }
+
+    public function closeDetailsModal(): void
+    {
+        $this->showDetailsModal = false;
+        $this->detailsData = null;
+    }
+
+    /**
+     * Idempotently synchronize a customer's credentials/profile/status/IP to MikroTik.
+     */
+    protected function syncCustomerToMikrotik(CustomersInfo $customer, Router $router, ?PackageList $package, ?string $oldUsername = null): void
+    {
+        $secret = $customer->pppUser;
+        if (!$secret) {
+            return;
+        }
+
+        $host = $router->vpn_ip ?: ($router->last_known_ip ?: $router->ip);
+        if (empty($host)) {
+            return;
+        }
+
+        try {
+            $port = (int) ($router->api_port ?: 8728);
+            $user = $router->api_user ?: ($router->username ?: 'admin');
+            $pass = $this->decryptRouterPassword($router->api_password ?: $router->password);
+            $api = new MikrotikApiService($host, $port, $user, $pass, 6);
+
+            $profileName = $package?->package ?: ($package?->name ?: ($secret->profile ?: 'default'));
+            $isDisabled = in_array($customer->status, ['suspended', 'disable', 'disabled', 'inactive', 'expired'], true) ? 'yes' : 'no';
+            $lookupName = $oldUsername ?: $secret->username;
+
+            if ($customer->service_type === 'hotspot') {
+                $existing = $api->executeCommand('/ip/hotspot/user/print', [], ['name' => $lookupName]);
+                $payload = [
+                    'name'     => $secret->username,
+                    'password' => $secret->password,
+                    'profile'  => $profileName,
+                    'disabled' => $isDisabled,
+                    'comment'  => "HSmart {$customer->customer_unique_id} ({$customer->customer_name})",
+                ];
+                if (is_array($existing) && !empty($existing[0]['.id'])) {
+                    $api->executeCommand('/ip/hotspot/user/set', $payload, ['.id' => $existing[0]['.id']]);
+                } else {
+                    $api->executeCommand('/ip/hotspot/user/add', $payload);
+                }
+            } else {
+                $existing = $api->executeCommand('/ppp/secret/print', [], ['name' => $lookupName]);
+                $payload = [
+                    'name'     => $secret->username,
+                    'password' => $secret->password,
+                    'service'  => 'pppoe',
+                    'profile'  => $profileName,
+                    'disabled' => $isDisabled,
+                    'comment'  => "HSmart {$customer->customer_unique_id} ({$customer->customer_name})",
+                ];
+                if (!empty($secret->ppp_remote_ip) && filter_var($secret->ppp_remote_ip, FILTER_VALIDATE_IP)) {
+                    $payload['remote-address'] = $secret->ppp_remote_ip;
+                }
+                if (is_array($existing) && !empty($existing[0]['.id'])) {
+                    $api->executeCommand('/ppp/secret/set', $payload, ['.id' => $existing[0]['.id']]);
+                } else {
+                    $api->executeCommand('/ppp/secret/add', $payload);
+                }
+
+                // Kick active session if suspended
+                if ($isDisabled === 'yes') {
+                    $actives = $api->executeCommand('/ppp/active/print');
+                    if (is_array($actives)) {
+                        foreach ($actives as $act) {
+                            if (strtolower(trim((string) ($act['name'] ?? ''))) === strtolower($secret->username) && !empty($act['.id'])) {
+                                $api->executeCommand('/ppp/active/remove', [], ['.id' => $act['.id']]);
+                            }
+                        }
+                    }
+                }
+            }
+            $api->close();
+        } catch (\Throwable $e) {
+            Log::warning("[CustomersManager] syncCustomerToMikrotik error for {$customer->customer_unique_id}: " . $e->getMessage());
+        }
     }
 
     /**
@@ -1111,27 +1422,19 @@ class CustomersManager extends Component
         // Routers and Packages for Modals and Filters
         $routers = Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('deleted_at')->get();
 
-        // 1. Packages strictly matching this tenant & service type
+        // 1. Packages strictly matching this tenant & service type (never mix Hotspot and PPPoE)
         $createPackages = PackageList::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->where('type', $this->new_type === 'hotspot' ? 'hotspot' : 'pppoe')
+            ->forServiceType($this->new_type)
+            ->orderBy('price')
             ->get();
-
-        if ($createPackages->isEmpty()) {
-            $createPackages = PackageList::withoutGlobalScopes()
-                ->where('tenant_id', $tenantId)
-                ->get();
-        }
 
         // 2. Packages strictly matching this tenant & edit service type
         $editPackages = PackageList::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
-            ->where('type', $this->edit_type === 'hotspot' ? 'hotspot' : 'pppoe')
+            ->forServiceType($this->edit_type)
+            ->orderBy('price')
             ->get();
-
-        if ($editPackages->isEmpty()) {
-            $editPackages = $createPackages;
-        }
 
         return view('livewire.admin.customers-manager', [
             'customers'          => $customers,

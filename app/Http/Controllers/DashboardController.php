@@ -250,9 +250,12 @@ class DashboardController extends Controller
 
                 foreach ($dbRouters as $r) {
                     $rName = $r->name ?: ($r->router_name ?: ('Router #' . $r->id));
-                    // Use cached telemetry from DB for blazing-fast page load without blocking network calls
-                    $isOnline = ($r->status === 'online' || $r->action === 'connected') &&
-                        (empty($r->last_seen_at) || $r->last_seen_at->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15))));
+                    // Use cached telemetry + recent heartbeat from DB for blazing-fast page load without blocking network calls
+                    $hasRecentHeartbeat = $r->last_seen_at && $r->last_seen_at->gt(now()->subMinutes(5));
+                    $isOnline = $hasRecentHeartbeat || (
+                        ($r->status === 'online' || $r->action === 'connected') &&
+                        (empty($r->last_seen_at) || $r->last_seen_at->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15))))
+                    );
                     $connType = $r->vpn_ip ? 'WireGuard' : 'API';
 
                     $portRoles = is_array($r->port_roles) ? $r->port_roles : [];

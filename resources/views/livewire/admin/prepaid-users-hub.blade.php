@@ -404,28 +404,33 @@
                             <div class="row g-3">
                                 <div class="col-md-4">
                                     <label class="form-label">Service Type</label>
-                                    <select wire:model="act_type" class="form-select">
+                                    <select wire:model.live="act_type" class="form-select">
                                         <option value="hotspot">Hotspot</option>
                                         <option value="pppoe">PPPoE</option>
                                         <option value="static">Static</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Username / Voucher</label>
+                                    <label class="form-label">{{ $act_type === 'hotspot' ? 'Username / Voucher' : 'PPPoE Username' }}</label>
                                     <input type="text" wire:model="act_username" class="form-control" required>
+                                    @error('act_username') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label">Password</label>
                                     <input type="text" wire:model="act_password" class="form-control">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Package / Plan</label>
+                                    <label class="form-label">{{ $act_type === 'hotspot' ? 'Hotspot Package / Plan' : 'PPPoE Package / Plan' }}</label>
                                     <select wire:model.live="act_package_id" class="form-select">
-                                        <option value="">— No Package (Custom Duration) —</option>
-                                        @foreach($packages as $pkg)
+                                        <option value="">— No Package (Custom {{ $act_type === 'hotspot' ? 'Duration' : 'Profile' }}) —</option>
+                                        @foreach($activatePackages as $pkg)
                                             <option value="{{ $pkg->id }}">{{ $pkg->package }} ({{ strtoupper($pkg->type) }} - KES {{ number_format($pkg->price, 0) }})</option>
                                         @endforeach
                                     </select>
+                                    @if($activatePackages->isEmpty())
+                                        <div class="form-text text-warning">No {{ strtoupper($act_type === 'hotspot' ? 'Hotspot' : 'PPPoE') }} packages configured yet.</div>
+                                    @endif
+                                    @error('act_package_id') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label">Target Router</label>
@@ -439,16 +444,39 @@
                                     <label class="form-label">Phone Number</label>
                                     <input type="text" wire:model="act_phone" class="form-control" placeholder="07XXXXXXXX">
                                 </div>
-                                <div class="col-md-4">
-                                    <label class="form-label">MAC Address (Optional)</label>
-                                    <input type="text" wire:model="act_mac" class="form-control" placeholder="AA:BB:CC:DD:EE:FF">
-                                </div>
+                                @if($act_type === 'hotspot')
+                                    <div class="col-md-4">
+                                        <label class="form-label">MAC Address (Optional)</label>
+                                        <input type="text" wire:model="act_mac" class="form-control" placeholder="AA:BB:CC:DD:EE:FF">
+                                    </div>
+                                @else
+                                    <div class="col-md-4">
+                                        <label class="form-label">PPP Profile</label>
+                                        <input type="text" wire:model="act_ppp_profile" class="form-control" placeholder="default">
+                                    </div>
+                                @endif
                                 <div class="col-md-4">
                                     <label class="form-label">Payment Method</label>
                                     <input type="text" wire:model="act_method" class="form-control" placeholder="Manual Cash">
                                 </div>
+                                @if($act_type !== 'hotspot')
+                                    <div class="col-md-4">
+                                        <label class="form-label">IP Allocation</label>
+                                        <select wire:model.live="act_ip_mode" class="form-select">
+                                            <option value="dynamic">Dynamic (PPP Pool)</option>
+                                            <option value="static">Static IP Address</option>
+                                        </select>
+                                    </div>
+                                    @if($act_ip_mode === 'static')
+                                        <div class="col-md-4">
+                                            <label class="form-label">Static IP Address</label>
+                                            <input type="text" wire:model="act_static_ip" class="form-control" placeholder="10.20.0.50">
+                                            @error('act_static_ip') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
+                                        </div>
+                                    @endif
+                                @endif
                                 <div class="col-md-6">
-                                    <label class="form-label">Duration</label>
+                                    <label class="form-label">{{ $act_type === 'hotspot' ? 'Duration' : 'Billing Validity' }}</label>
                                     <div class="input-group">
                                         <input type="number" min="1" wire:model="act_duration_value" class="form-control" required>
                                         <select wire:model="act_duration_unit" class="form-select">
@@ -459,17 +487,19 @@
                                         </select>
                                     </div>
                                 </div>
-                                <div class="col-md-6 d-flex align-items-end gap-3">
-                                    <div class="form-check form-switch mb-2">
-                                        <input class="form-check-input" type="checkbox" wire:model.live="act_fup_enabled" id="actFupSwitch">
-                                        <label class="form-check-label" for="actFupSwitch">Enable FUP Cap</label>
-                                    </div>
-                                    @if($act_fup_enabled)
-                                        <div class="flex-grow-1">
-                                            <input type="number" wire:model="act_fup_limit_mb" class="form-control form-control-sm" placeholder="FUP Limit (MB)">
+                                @if($act_type === 'hotspot')
+                                    <div class="col-md-6 d-flex align-items-end gap-3">
+                                        <div class="form-check form-switch mb-2">
+                                            <input class="form-check-input" type="checkbox" wire:model.live="act_fup_enabled" id="actFupSwitch">
+                                            <label class="form-check-label" for="actFupSwitch">Enable FUP Cap</label>
                                         </div>
-                                    @endif
-                                </div>
+                                        @if($act_fup_enabled)
+                                            <div class="flex-grow-1">
+                                                <input type="number" wire:model="act_fup_limit_mb" class="form-control form-control-sm" placeholder="FUP Limit (MB)">
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endif
                             </div>
                         </div>
                         <div class="modal-footer">
@@ -532,17 +562,39 @@
                                     <input type="text" wire:model="edit_phone" class="form-control">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">MAC Address</label>
-                                    <input type="text" wire:model="edit_mac" class="form-control">
+                                    <label class="form-label">Password</label>
+                                    <input type="text" wire:model="edit_password" class="form-control" placeholder="Leave blank to keep existing">
                                 </div>
+                                @if($edit_type === 'hotspot')
+                                    <div class="col-md-6">
+                                        <label class="form-label">MAC Address</label>
+                                        <input type="text" wire:model="edit_mac" class="form-control">
+                                    </div>
+                                @else
+                                    <div class="col-md-3">
+                                        <label class="form-label">IP Allocation</label>
+                                        <select wire:model.live="edit_ip_mode" class="form-select">
+                                            <option value="dynamic">Dynamic (Pool)</option>
+                                            <option value="static">Static IP</option>
+                                        </select>
+                                    </div>
+                                    @if($edit_ip_mode === 'static')
+                                        <div class="col-md-3">
+                                            <label class="form-label">Static IP</label>
+                                            <input type="text" wire:model="edit_static_ip" class="form-control" placeholder="10.20.0.50">
+                                            @error('edit_static_ip') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
+                                        </div>
+                                    @endif
+                                @endif
                                 <div class="col-md-6">
                                     <label class="form-label">Package / Plan</label>
                                     <select wire:model="edit_package_id" class="form-select">
                                         <option value="">— No Package —</option>
-                                        @foreach($packages as $pkg)
+                                        @foreach($editPackages as $pkg)
                                             <option value="{{ $pkg->id }}">{{ $pkg->package }} ({{ strtoupper($pkg->type) }} - KES {{ number_format($pkg->price, 0) }})</option>
                                         @endforeach
                                     </select>
+                                    @error('edit_package_id') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label">Router</label>

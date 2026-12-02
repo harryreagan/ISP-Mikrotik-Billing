@@ -989,6 +989,9 @@ function startPaymentPolling(checkoutId, merchantRef, phone) {
             if (res.status === 'completed' && res.voucher_code) {
                 clearInterval(stkPollTimer);
                 autoConnectHotspot(res.voucher_code, res.password || res.voucher_code);
+            } else if (res.status === 'provisioning') {
+                if (btnText) btnText.innerText = 'Activating on router...';
+                showStatus('⏳ ' + (res.message || 'Payment confirmed! Activating your Wi-Fi pass on the router...'), 'success');
             } else if (res.status === 'failed') {
                 clearInterval(stkPollTimer);
                 if (payBtn) payBtn.disabled = false;
@@ -1384,6 +1387,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (mtError.toLowerCase().includes('invalid username') || (mtError.toLowerCase().includes('user') && mtError.toLowerCase().includes('not found'))) {
             if (attemptedUser) {
                 showStatus('⚠️ Invalid or expired voucher (' + attemptedUser + '). Please select a package above to purchase access.', 'error');
+            } else {
+                showStatus('⚠️ Router could not verify those Wi-Fi credentials. If you just paid via M-Pesa, enter your M-Pesa Receipt Code below and tap Connect, or select a package above.', 'error');
             }
         } else {
             showStatus('⚠️ ' + mtError, 'error');
@@ -2662,10 +2667,10 @@ HTML;
 <head>
 <meta charset="utf-8">
 <title>{$brandEsc} - Login</title>
-<meta http-equiv="refresh" content="0; url=$(link-login-only)?error=$(error-esc)&mac=$(mac-esc)&ip=$(ip)">
+<meta http-equiv="refresh" content="0; url=$(link-login-only)?error=$(error-esc)&username=$(username-esc)&mac=$(mac-esc)&ip=$(ip)">
 </head>
 <body>
-<script>window.location.href = "$(link-login-only)?error=$(error-esc)&mac=$(mac-esc)&ip=$(ip)";</script>
+<script>window.location.href = "$(link-login-only)?error=$(error-esc)&username=$(username-esc)&mac=$(mac-esc)&ip=$(ip)";</script>
 </body>
 </html>
 HTML;

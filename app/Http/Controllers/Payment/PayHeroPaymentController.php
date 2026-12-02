@@ -62,11 +62,21 @@ class PayHeroPaymentController extends Controller
         if (!$tenantId && $request->filled('tenant_id') && (int) $request->tenant_id > 0) {
             $tenantId = (int) $request->tenant_id;
         }
-        if (!$tenantId && ($request->filled('plan_id') || $request->filled('package_id'))) {
+        $plan = null;
+        if ($request->filled('plan_id') || $request->filled('package_id')) {
             $pid = (int) ($request->plan_id ?: $request->package_id);
             $plan = PackageList::withoutGlobalScopes()->find($pid);
-            if ($plan && $plan->tenant_id) {
+            if ($plan && !$plan->isCompatibleWithService('hotspot')) {
+                return $this->withCors(response()->json([
+                    'success' => false,
+                    'message' => 'Selected package is not a Hotspot package.',
+                ], 422));
+            }
+            if ($plan && $plan->tenant_id && !$tenantId) {
                 $tenantId = (int) $plan->tenant_id;
+            }
+            if ($plan && (float) $plan->price > 0 && $amount + 0.01 < (float) $plan->price) {
+                $amount = (float) $plan->price;
             }
         }
         if (!$tenantId && auth()->check() && auth()->user()->tenant_id) {
@@ -158,6 +168,29 @@ class PayHeroPaymentController extends Controller
             if ($stkTx->status === 'completed') {
                 $code = strtoupper($stkTx->mpesa_receipt_number ?: $stkTx->checkout_request_id);
                 $meta = is_array($stkTx->raw_callback) ? $stkTx->raw_callback : [];
+
+                // Ensure router provisioning actually completed before telling captive portal to auto-submit login form
+                $sale = HotspotSale::withoutGlobalScopes()
+                    ->where('tenant_id', (int) ($stkTx->tenant_id ?: 1))
+                    ->where('voucher_code', $code)
+                    ->first();
+
+                if (!$sale || $sale->status === 'pending_router') {
+                    $this->fulfillSuccessfulTransaction($stkTx, $code, (float) $stkTx->amount);
+                    $sale = HotspotSale::withoutGlobalScopes()
+                        ->where('tenant_id', (int) ($stkTx->tenant_id ?: 1))
+                        ->where('voucher_code', $code)
+                        ->first();
+                }
+
+                if ($sale && $sale->status === 'pending_router') {
+                    return $this->withCors(response()->json([
+                        'status'       => 'provisioning',
+                        'voucher_code' => $code,
+                        'message'      => "Payment confirmed ({$code})! Finalizing router activation, please wait...",
+                    ]));
+                }
+
                 return $this->withCors(response()->json([
                     'status'       => 'completed',
                     'voucher_code' => $code,
@@ -211,6 +244,18 @@ class PayHeroPaymentController extends Controller
                         $stkTx->mpesa_receipt_number = $apiReceipt;
 
                         $this->fulfillSuccessfulTransaction($stkTx, $apiReceipt, $apiAmount);
+
+                        $sale = HotspotSale::withoutGlobalScopes()
+                            ->where('tenant_id', $tenantId)
+                            ->where('voucher_code', $apiReceipt)
+                            ->first();
+                        if ($sale && $sale->status === 'pending_router') {
+                            return $this->withCors(response()->json([
+                                'status'       => 'provisioning',
+                                'voucher_code' => $apiReceipt,
+                                'message'      => "Payment confirmed ({$apiReceipt})! Finalizing router activation, please wait...",
+                            ]));
+                        }
 
                         $meta = is_array($stkTx->raw_callback) ? $stkTx->raw_callback : [];
                         return $this->withCors(response()->json([
@@ -367,9 +412,24 @@ class PayHeroPaymentController extends Controller
         $profileName = 'default';
         $pkg = null;
         if ($packageId) {
-            $pkg = PackageList::withoutGlobalScopes()
+            $candidatePkg = PackageList::withoutGlobalScopes()
                 ->where('tenant_id', $tenantId)
                 ->find($packageId) ?: PackageList::withoutGlobalScopes()->find($packageId);
+            if ($candidatePkg && $candidatePkg->isCompatibleWithService('hotspot')) {
+                if ((float) $candidatePkg->price <= 0 || $amount + 0.01 >= (float) $candidatePkg->price) {
+                    $pkg = $candidatePkg;
+                } else {
+                    Log::warning("[PayHero] Paid amount KES {$amount} is below package '{$candidatePkg->package}' price KES {$candidatePkg->price}; falling back to amount-matched package.");
+                }
+            }
+            if (!$pkg && $amount > 0) {
+                $pkg = PackageList::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->forServiceType('hotspot')
+                    ->where('price', '<=', $amount + 0.01)
+                    ->orderByDesc('price')
+                    ->first();
+            }
             if ($pkg) {
                 $profileName = $pkg->package ?: ($pkg->name ?: 'default');
                 $durationVal = $pkg->validity_value ?: ($pkg->duration_value ?: (!empty($pkg->duration) ? $pkg->duration : '1'));
@@ -674,17 +734,25 @@ class PayHeroPaymentController extends Controller
 
                 if ($matchedUser && !empty($matchedUser['.id'])) {
                     $userPayload['.id'] = $matchedUser['.id'];
-                    $api->executeCommand('/ip/hotspot/user/set', $userPayload);
+                    $userCmdRes = $api->executeCommand('/ip/hotspot/user/set', $userPayload);
                     try {
                         $api->executeCommand('/ip/hotspot/user/reset-counters', [], ['.id' => $matchedUser['.id']]);
                     } catch (\Throwable $rce) {}
                 } else {
-                    $addRes = $api->executeCommand('/ip/hotspot/user/add', $userPayload);
+                    $userCmdRes = $api->executeCommand('/ip/hotspot/user/add', $userPayload);
                     try {
-                        if (is_array($addRes) && !empty($addRes['after']['ret'])) {
-                            $api->executeCommand('/ip/hotspot/user/reset-counters', [], ['.id' => $addRes['after']['ret']]);
+                        if (is_array($userCmdRes) && !empty($userCmdRes['after']['ret'])) {
+                            $api->executeCommand('/ip/hotspot/user/reset-counters', [], ['.id' => $userCmdRes['after']['ret']]);
                         }
                     } catch (\Throwable $rce) {}
+                }
+
+                if (is_string($userCmdRes) && str_starts_with($userCmdRes, 'Error:')) {
+                    throw new \RuntimeException('MikroTik user provisioning failed: ' . $userCmdRes);
+                }
+                if (is_array($userCmdRes) && (!empty($userCmdRes['after']['message']) || !empty($userCmdRes[0]['!trap']))) {
+                    $trapMsg = $userCmdRes['after']['message'] ?? ($userCmdRes[0]['message'] ?? 'RouterOS rejected hotspot user');
+                    throw new \RuntimeException('MikroTik user provisioning failed: ' . $trapMsg);
                 }
 
                 // 2. Remove stale cookies so mac-cookie never bypasses limit-uptime
@@ -778,6 +846,10 @@ class PayHeroPaymentController extends Controller
             } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
                 Log::warning("Hotspot user add error on {$router->name}: " . $e->getMessage());
+            } finally {
+                if (isset($api)) {
+                    $api->close();
+                }
             }
         }
 
@@ -895,6 +967,19 @@ class PayHeroPaymentController extends Controller
 
         $finalReceipt = $apiReceipt ?: ($receipt ?: $verifyRef);
         $finalAmount  = $apiAmount > 0 ? $apiAmount : $amount;
+
+        // Idempotency guard: if already recorded in CollectionSummary AND HotspotSale is completed, skip duplicate fulfillment
+        if ($finalReceipt && CollectionSummary::withoutGlobalScopes()->where('transaction_id', $finalReceipt)->exists()) {
+            $existingSale = HotspotSale::withoutGlobalScopes()->where('voucher_code', $finalReceipt)->first();
+            if (!$existingSale || $existingSale->status === 'completed') {
+                Log::info("[PayHero] Duplicate webhook for receipt {$finalReceipt} ignored (idempotent).");
+                return response()->json([
+                    'status'           => 'success',
+                    'message'          => 'Payment already fulfilled',
+                    'transaction_code' => $finalReceipt,
+                ]);
+            }
+        }
 
         // 3. Preserve original router/tenant/mac/ip metadata while updating STK transaction to completed
         if ($stkTx) {

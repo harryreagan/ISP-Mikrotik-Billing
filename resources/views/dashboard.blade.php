@@ -120,10 +120,11 @@
                 if ($allTenantRouters->isNotEmpty()) {
                     $dbTotal = $allTenantRouters->count();
                     $dbOnline = $allTenantRouters->filter(function ($r) {
+                        $hasRecentHeartbeat = !empty($r->last_seen_at) && \Carbon\Carbon::parse($r->last_seen_at)->gt(now()->subMinutes(5));
                         $st = strtolower($r->status ?? ($r->action ?? ''));
                         $isOnline = in_array($st, ['online', 'connected', 'ready', 'active']);
                         $seenRecently = empty($r->last_seen_at) || \Carbon\Carbon::parse($r->last_seen_at)->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15)));
-                        return $isOnline && $seenRecently;
+                        return $hasRecentHeartbeat || ($isOnline && $seenRecently);
                     })->count();
 
                     $totalRoutersCount = max($totalRoutersCount, $dbTotal);

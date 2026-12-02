@@ -61,6 +61,9 @@ class PrepaidUsersHub extends Component
     public string $act_duration_unit = 'hours';
     public bool $act_fup_enabled = false;
     public ?int $act_fup_limit_mb = null;
+    public string $act_ppp_profile = '';
+    public string $act_ip_mode = 'dynamic';
+    public string $act_static_ip = '';
 
     // Extend fields (single or bulk)
     public ?int $extendingUserId = null;
@@ -70,7 +73,9 @@ class PrepaidUsersHub extends Component
 
     // Edit user fields
     public ?int $editingUserId = null;
+    public string $edit_type = 'hotspot';
     public string $edit_username = '';
+    public string $edit_password = '';
     public string $edit_phone = '';
     public string $edit_mac = '';
     public ?int $edit_package_id = null;
@@ -78,6 +83,8 @@ class PrepaidUsersHub extends Component
     public bool $edit_fup_enabled = false;
     public ?int $edit_fup_limit_mb = null;
     public ?string $edit_expires_at = null;
+    public string $edit_ip_mode = 'dynamic';
+    public string $edit_static_ip = '';
 
     // SMS modal
     public string $smsMessage = 'Your WiFi pass has expired or needs renewal. Reconnect to WiFi and pay via M-Pesa to continue enjoying high-speed internet!';
@@ -295,9 +302,15 @@ class PrepaidUsersHub extends Component
         $this->act_method = 'Manual Cash';
         $this->act_fup_enabled = false;
         $this->act_fup_limit_mb = null;
+        $this->act_ppp_profile = '';
+        $this->act_ip_mode = 'dynamic';
+        $this->act_static_ip = '';
 
-        $pkg = PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('type', 'hotspot')->first()
-            ?: PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->first();
+        $pkg = PackageList::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->forServiceType('hotspot')
+            ->orderBy('price')
+            ->first();
         $this->act_package_id = $pkg?->id;
         if ($pkg) {
             $this->act_duration_value = (int) ($pkg->validity_value ?: ($pkg->duration_value ?: 1));
@@ -312,38 +325,110 @@ class PrepaidUsersHub extends Component
         $router = Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('deleted_at')->where('status', 'online')->first()
             ?: Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('deleted_at')->first();
         $this->act_router_id = $router?->id;
+        $this->resetValidation();
         $this->showActivateModal = true;
+    }
+
+    public function updatedActType($value): void
+    {
+        $tenantId = $this->getTenantId();
+        $this->act_type = in_array($value, ['hotspot', 'pppoe', 'static'], true) ? $value : 'hotspot';
+        $this->resetValidation('act_package_id');
+
+        if ($this->act_type === 'hotspot') {
+            if (empty($this->act_username) || str_starts_with($this->act_username, 'ppp_')) {
+                $this->act_username = 'HS' . strtoupper(Str::random(6));
+                $this->act_password = $this->act_username;
+            }
+            $this->act_ppp_profile = '';
+            $this->act_ip_mode = 'dynamic';
+            $this->act_static_ip = '';
+        } else {
+            if (empty($this->act_username) || str_starts_with($this->act_username, 'HS')) {
+                $this->act_username = 'ppp_' . strtolower(Str::random(6));
+                $this->act_password = Str::random(8);
+            }
+            $this->act_mac = '';
+        }
+
+        $pkg = PackageList::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->forServiceType($this->act_type)
+            ->orderBy('price')
+            ->first();
+
+        $this->act_package_id = $pkg?->id;
+        if ($pkg) {
+            $this->act_duration_value = (int) ($pkg->validity_value ?: ($pkg->duration_value ?: ($this->act_type === 'hotspot' ? 1 : 30)));
+            $this->act_duration_unit = $pkg->validity_unit ?: ($pkg->duration_unit ?: ($this->act_type === 'hotspot' ? 'hours' : 'days'));
+            $this->act_fup_enabled = !empty($pkg->data_limit_mb);
+            $this->act_fup_limit_mb = $pkg->data_limit_mb;
+            if ($this->act_type !== 'hotspot') {
+                $this->act_ppp_profile = $pkg->package ?: 'default';
+            }
+        } else {
+            $this->act_duration_value = $this->act_type === 'hotspot' ? 1 : 30;
+            $this->act_duration_unit = $this->act_type === 'hotspot' ? 'hours' : 'days';
+            $this->act_fup_enabled = false;
+            $this->act_fup_limit_mb = null;
+            if ($this->act_type !== 'hotspot') {
+                $this->act_ppp_profile = 'default';
+            }
+        }
     }
 
     public function updatedActPackageId($val): void
     {
+        if (empty($val)) {
+            $this->resetValidation('act_package_id');
+            return;
+        }
         $tenantId = $this->getTenantId();
         $pkg = PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->find((int) $val);
-        if ($pkg) {
-            $this->act_type = in_array($pkg->type, ['hotspot', 'pppoe', 'static'], true) ? $pkg->type : 'hotspot';
-            $this->act_duration_value = (int) ($pkg->validity_value ?: ($pkg->duration_value ?: 1));
-            $this->act_duration_unit = $pkg->validity_unit ?: ($pkg->duration_unit ?: 'hours');
-            $this->act_fup_enabled = !empty($pkg->data_limit_mb);
-            $this->act_fup_limit_mb = $pkg->data_limit_mb;
+        if (!$pkg) {
+            $this->act_package_id = null;
+            return;
+        }
+        if (!$pkg->isCompatibleWithService($this->act_type)) {
+            $this->act_package_id = null;
+            $this->addError('act_package_id', "Package '{$pkg->package}' is for " . strtoupper($pkg->type) . " and cannot be assigned to " . strtoupper($this->act_type) . '.');
+            return;
+        }
+        $this->resetValidation('act_package_id');
+        $this->act_duration_value = (int) ($pkg->validity_value ?: ($pkg->duration_value ?: 1));
+        $this->act_duration_unit = $pkg->validity_unit ?: ($pkg->duration_unit ?: 'hours');
+        $this->act_fup_enabled = !empty($pkg->data_limit_mb);
+        $this->act_fup_limit_mb = $pkg->data_limit_mb;
+        if ($this->act_type !== 'hotspot') {
+            $this->act_ppp_profile = $pkg->package ?: 'default';
         }
     }
 
     public function saveManualActivation(): void
     {
-        $this->validate([
+        $rules = [
             'act_username'       => 'required|string|min:2|max:100',
             'act_password'       => 'nullable|string|max:100',
             'act_type'           => 'required|in:hotspot,pppoe,static',
             'act_router_id'      => 'required|integer',
             'act_duration_value' => 'required|integer|min:1',
             'act_duration_unit'  => 'required|in:minutes,hours,days,months',
-        ]);
+        ];
+        if ($this->act_type !== 'hotspot' && $this->act_ip_mode === 'static') {
+            $rules['act_static_ip'] = 'required|ip';
+        }
+        $this->validate($rules);
 
         $tenantId = $this->getTenantId();
         $router = Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->findOrFail($this->act_router_id);
         $pkg = $this->act_package_id
             ? PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($this->act_package_id)
             : null;
+
+        if ($pkg && !$pkg->isCompatibleWithService($this->act_type)) {
+            $this->addError('act_package_id', "Selected package '{$pkg->package}' (" . strtoupper($pkg->type) . ") is incompatible with " . strtoupper($this->act_type) . '.');
+            return;
+        }
 
         $username = trim($this->act_username);
         if ($this->act_type === 'hotspot') {
@@ -358,6 +443,10 @@ class PrepaidUsersHub extends Component
         $startedAt = now();
         $expiresAt = now()->addSeconds($dur['seconds']);
         $amount = (float) ($pkg?->price ?? 0);
+        $assignedIp = ($this->act_type !== 'hotspot' && $this->act_ip_mode === 'static' && !empty($this->act_static_ip))
+            ? trim($this->act_static_ip)
+            : null;
+        $planLabel = $pkg?->package ?: ($this->act_type !== 'hotspot' && !empty($this->act_ppp_profile) ? trim($this->act_ppp_profile) : null);
 
         $user = PrepaidUser::withoutGlobalScopes()->updateOrCreate(
             [
@@ -368,9 +457,10 @@ class PrepaidUsersHub extends Component
             [
                 'password'             => $password,
                 'phone'                => $phone ?: null,
-                'mac_address'          => $this->act_mac ? strtoupper(trim($this->act_mac)) : null,
+                'mac_address'          => $this->act_type === 'hotspot' && $this->act_mac ? strtoupper(trim($this->act_mac)) : null,
+                'ip_address'           => $assignedIp,
                 'package_id'           => $pkg?->id,
-                'plan_name'            => $pkg?->package ?: null,
+                'plan_name'            => $planLabel,
                 'router_id'            => $router->id,
                 'router_name'          => $router->name,
                 'method'               => $this->act_method ?: 'Manual',
@@ -449,7 +539,9 @@ class PrepaidUsersHub extends Component
         $tenantId = $this->getTenantId();
         $user = PrepaidUser::withoutGlobalScopes()->where('tenant_id', $tenantId)->findOrFail($id);
         $this->editingUserId = $user->id;
+        $this->edit_type = $user->type ?: 'hotspot';
         $this->edit_username = $user->username;
+        $this->edit_password = $user->password ?: '';
         $this->edit_phone = $user->phone ?: '';
         $this->edit_mac = $user->mac_address ?: '';
         $this->edit_package_id = $user->package_id;
@@ -457,6 +549,9 @@ class PrepaidUsersHub extends Component
         $this->edit_fup_enabled = (bool) $user->fup_enabled;
         $this->edit_fup_limit_mb = $user->fup_limit_mb;
         $this->edit_expires_at = $user->expires_at ? $user->expires_at->format('Y-m-d\TH:i') : null;
+        $this->edit_ip_mode = !empty($user->ip_address) ? 'static' : 'dynamic';
+        $this->edit_static_ip = $user->ip_address ?: '';
+        $this->resetValidation();
         $this->showEditModal = true;
     }
 
@@ -465,18 +560,31 @@ class PrepaidUsersHub extends Component
         $tenantId = $this->getTenantId();
         $user = PrepaidUser::withoutGlobalScopes()->where('tenant_id', $tenantId)->findOrFail($this->editingUserId);
 
+        if ($user->type !== 'hotspot' && $this->edit_ip_mode === 'static') {
+            $this->validate(['edit_static_ip' => 'required|ip']);
+        }
+
         $pkg = $this->edit_package_id
             ? PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($this->edit_package_id)
             : null;
+        if ($pkg && !$pkg->isCompatibleWithService($user->type ?: 'hotspot')) {
+            $this->addError('edit_package_id', "Selected package '{$pkg->package}' (" . strtoupper($pkg->type) . ") is incompatible with " . strtoupper($user->type ?: 'hotspot') . '.');
+            return;
+        }
         $router = $this->edit_router_id
             ? Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($this->edit_router_id)
             : null;
 
         $expiresAt = $this->edit_expires_at ? Carbon::parse($this->edit_expires_at) : $user->expires_at;
+        $assignedIp = ($user->type !== 'hotspot' && $this->edit_ip_mode === 'static' && !empty($this->edit_static_ip))
+            ? trim($this->edit_static_ip)
+            : null;
 
         $user->update([
+            'password'     => trim($this->edit_password) !== '' ? trim($this->edit_password) : $user->password,
             'phone'        => trim($this->edit_phone) ?: null,
-            'mac_address'  => $this->edit_mac ? strtoupper(trim($this->edit_mac)) : null,
+            'mac_address'  => $user->type === 'hotspot' && $this->edit_mac ? strtoupper(trim($this->edit_mac)) : ($user->type === 'hotspot' ? null : $user->mac_address),
+            'ip_address'   => $user->type !== 'hotspot' ? $assignedIp : $user->ip_address,
             'package_id'   => $pkg?->id,
             'plan_name'    => $pkg?->package ?: $user->plan_name,
             'router_id'    => $router?->id ?: $user->router_id,
@@ -1042,14 +1150,20 @@ class PrepaidUsersHub extends Component
                     'name'     => $user->username,
                     'password' => $user->password ?: '123456',
                     'service'  => $user->type === 'static' ? 'any' : 'pppoe',
-                    'profile'  => $profileName,
+                    'profile'  => $profileName !== 'default' ? $profileName : ($user->plan_name ?: 'default'),
                     'disabled' => 'no',
-                    'comment'  => 'HSmart ' . ($user->phone ?: ''),
+                    'comment'  => 'HSmart ' . ($user->phone ?: '') . ($user->expires_at ? ' exp:' . $user->expires_at->timezone('Africa/Nairobi')->toDateTimeString() : ''),
                 ];
+                if (!empty($user->ip_address) && filter_var($user->ip_address, FILTER_VALIDATE_IP)) {
+                    $payload['remote-address'] = $user->ip_address;
+                }
                 if (is_array($existing) && !empty($existing[0]['.id'])) {
-                    $api->executeCommand('/ppp/secret/set', $payload, ['.id' => $existing[0]['.id']]);
+                    $res = $api->executeCommand('/ppp/secret/set', $payload, ['.id' => $existing[0]['.id']]);
                 } else {
-                    $api->executeCommand('/ppp/secret/add', $payload);
+                    $res = $api->executeCommand('/ppp/secret/add', $payload);
+                }
+                if (is_string($res) && str_starts_with($res, 'Error:')) {
+                    return $res;
                 }
             }
             return null;
@@ -1173,6 +1287,16 @@ class PrepaidUsersHub extends Component
         $users = $this->buildFilteredQuery()->paginate($this->perPage);
         $routers = Router::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('deleted_at')->get();
         $packages = PackageList::withoutGlobalScopes()->where('tenant_id', $tenantId)->orderBy('price')->get();
+        $activatePackages = PackageList::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->forServiceType($this->act_type)
+            ->orderBy('price')
+            ->get();
+        $editPackages = PackageList::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->forServiceType($this->edit_type ?: 'hotspot')
+            ->orderBy('price')
+            ->get();
 
         // Section summary counts strictly per tenant from DB (zero router calls on page load)
         $baseCount = PrepaidUser::withoutGlobalScopes()->where('tenant_id', $tenantId);
@@ -1216,10 +1340,12 @@ class PrepaidUsersHub extends Component
         ];
 
         return view('livewire.admin.prepaid-users-hub', [
-            'users'    => $users,
-            'routers'  => $routers,
-            'packages' => $packages,
-            'counts'   => $counts,
+            'users'            => $users,
+            'routers'          => $routers,
+            'packages'         => $packages,
+            'activatePackages' => $activatePackages,
+            'editPackages'     => $editPackages,
+            'counts'           => $counts,
         ])->layout('layouts.app');
     }
 }

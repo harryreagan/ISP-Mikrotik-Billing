@@ -50,7 +50,7 @@ class DarajaPaymentController extends Controller
         $resultCode        = (int) ($callback['ResultCode'] ?? -1);
         $resultDesc        = $callback['ResultDesc'] ?? '';
 
-        $stkTx = MpesaStkTransaction::where('checkout_request_id', $checkoutRequestId)->first();
+        $stkTx = MpesaStkTransaction::withoutGlobalScopes()->where('checkout_request_id', $checkoutRequestId)->first();
 
         // ── STRICT GATE: FAILED / CANCELLED / TIMEOUT PAYMENTS MUST NEVER ACTIVATE ──
         if ($resultCode !== 0) {
@@ -408,9 +408,24 @@ class DarajaPaymentController extends Controller
         $profileName = 'default';
         $pkg = null;
         if ($packageId) {
-            $pkg = PackageList::withoutGlobalScopes()
+            $candidatePkg = PackageList::withoutGlobalScopes()
                 ->where('tenant_id', $tenantId)
                 ->find($packageId) ?: PackageList::withoutGlobalScopes()->find($packageId);
+            if ($candidatePkg && $candidatePkg->isCompatibleWithService('hotspot')) {
+                if ((float) $candidatePkg->price <= 0 || $amount + 0.01 >= (float) $candidatePkg->price) {
+                    $pkg = $candidatePkg;
+                } else {
+                    Log::warning("[Daraja] Paid amount KES {$amount} is below package '{$candidatePkg->package}' price KES {$candidatePkg->price}; falling back to amount-matched package.");
+                }
+            }
+            if (!$pkg && $amount > 0) {
+                $pkg = PackageList::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->forServiceType('hotspot')
+                    ->where('price', '<=', $amount + 0.01)
+                    ->orderByDesc('price')
+                    ->first();
+            }
             if ($pkg) {
                 $profileName = $pkg->package ?: ($pkg->name ?: 'default');
                 $durationVal = $pkg->validity_value ?: ($pkg->duration_value ?: (!empty($pkg->duration) ? $pkg->duration : '1'));
@@ -699,17 +714,25 @@ class DarajaPaymentController extends Controller
 
                 if ($matchedUser && !empty($matchedUser['.id'])) {
                     $userPayload['.id'] = $matchedUser['.id'];
-                    $api->executeCommand('/ip/hotspot/user/set', $userPayload);
+                    $userCmdRes = $api->executeCommand('/ip/hotspot/user/set', $userPayload);
                     try {
                         $api->executeCommand('/ip/hotspot/user/reset-counters', [], ['.id' => $matchedUser['.id']]);
                     } catch (\Throwable $rce) {}
                 } else {
-                    $addRes = $api->executeCommand('/ip/hotspot/user/add', $userPayload);
+                    $userCmdRes = $api->executeCommand('/ip/hotspot/user/add', $userPayload);
                     try {
-                        if (is_array($addRes) && !empty($addRes['after']['ret'])) {
-                            $api->executeCommand('/ip/hotspot/user/reset-counters', [], ['.id' => $addRes['after']['ret']]);
+                        if (is_array($userCmdRes) && !empty($userCmdRes['after']['ret'])) {
+                            $api->executeCommand('/ip/hotspot/user/reset-counters', [], ['.id' => $userCmdRes['after']['ret']]);
                         }
                     } catch (\Throwable $rce) {}
+                }
+
+                if (is_string($userCmdRes) && str_starts_with($userCmdRes, 'Error:')) {
+                    throw new \RuntimeException('MikroTik user provisioning failed: ' . $userCmdRes);
+                }
+                if (is_array($userCmdRes) && (!empty($userCmdRes['after']['message']) || !empty($userCmdRes[0]['!trap']))) {
+                    $trapMsg = $userCmdRes['after']['message'] ?? ($userCmdRes[0]['message'] ?? 'RouterOS rejected hotspot user');
+                    throw new \RuntimeException('MikroTik user provisioning failed: ' . $trapMsg);
                 }
 
                 try {
@@ -740,6 +763,10 @@ class DarajaPaymentController extends Controller
             } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
                 Log::warning("Hotspot user add error on {$router->name}: " . $e->getMessage());
+            } finally {
+                if (isset($api)) {
+                    $api->close();
+                }
             }
         }
 
