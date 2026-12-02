@@ -71,25 +71,28 @@
             </x-ui.stat-card>
         </div>
 
-        <!-- Card 4: Platform Subscriptions (Super Admin) OR Arrears/Due (Tenant) -->
+        <!-- Card 4: My Subscription & Expiry + Pay Button -->
         <div class="col-6 col-xl-3">
-            @if(!empty($billInformationData['is_super_admin']))
-                <x-ui.stat-card :label="__('Platform subscriptions')" :value="'KES ' . number_format($billInformationData['subscription_revenue'] ?? 0, 0)" color="purple">
-                    <x-slot:icon><i class="bi bi-building-check"></i></x-slot:icon>
-                    <div class="d-none d-sm-flex justify-content-between align-items-center w-100">
-                        <span><i class="bi bi-award-fill me-1"></i>{{ __('Tenant plans') }}</span>
-                        <span>{{ __('Platform') }}</span>
-                    </div>
-                </x-ui.stat-card>
-            @else
-                <x-ui.stat-card :label="__('Pending due / arrears')" :value="'KES ' . number_format($billInformationData['due_amount'] ?? 0, 0)" color="purple">
-                    <x-slot:icon><i class="bi bi-exclamation-triangle-fill"></i></x-slot:icon>
-                    <div class="d-none d-sm-flex justify-content-between align-items-center w-100">
-                        <span><i class="bi bi-people me-1"></i>{{ ($customersData['active'] ?? 0) . ' PPPoE users' }}</span>
-                        <span>{{ __('Arrears') }}</span>
-                    </div>
-                </x-ui.stat-card>
-            @endif
+            @php
+                $subPlan = $tenantSubscription['plan_name'] ?? 'Starter';
+                $subStatus = strtolower((string) ($tenantSubscription['status'] ?? 'trial'));
+                $subDays = (int) ($tenantSubscription['days_left'] ?? 0);
+                $subExpiry = $tenantSubscription['expires_at_formatted'] ?? 'Not set';
+                $subSubText = $subStatus === 'expired'
+                    ? 'Expired (' . $subExpiry . ')'
+                    : ($subDays > 0 ? "Expires in {$subDays} days ({$subExpiry})" : "Expires: {$subExpiry}");
+            @endphp
+            <x-ui.stat-card :label="__('My subscription')" :value="$subPlan" :sub="$subSubText" color="purple">
+                <x-slot:icon><i class="bi bi-building-check"></i></x-slot:icon>
+                <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                    <span class="text-truncate">
+                        <i class="bi {{ $subStatus === 'expired' ? 'bi-exclamation-circle-fill text-danger' : 'bi-check-circle-fill text-success' }} me-1"></i>{{ ucfirst($subStatus) }}
+                    </span>
+                    <a href="{{ route('subscription.index') }}" class="btn btn-sm btn-light text-primary fw-bold px-2 py-0" style="font-size: 11px; border-radius: 6px; white-space: nowrap;">
+                        <i class="bi bi-credit-card me-1"></i>{{ $subStatus === 'active' ? __('Pay / Renew') : __('Pay Now') }}
+                    </a>
+                </div>
+            </x-ui.stat-card>
         </div>
     </div>
 
@@ -120,9 +123,10 @@
                 if ($allTenantRouters->isNotEmpty()) {
                     $dbTotal = $allTenantRouters->count();
                     $dbOnline = $allTenantRouters->filter(function ($r) {
-                        $hasRecentHeartbeat = !empty($r->last_seen_at) && \Carbon\Carbon::parse($r->last_seen_at)->gt(now()->subMinutes(5));
+                        $hasRecentHeartbeat = (!empty($r->last_seen_at) && \Carbon\Carbon::parse($r->last_seen_at)->gt(now()->subMinutes(15)))
+                            || (!empty($r->last_polled_at) && \Carbon\Carbon::parse($r->last_polled_at)->gt(now()->subMinutes(15)));
                         $st = strtolower($r->status ?? ($r->action ?? ''));
-                        $isOnline = in_array($st, ['online', 'connected', 'ready', 'active']);
+                        $isOnline = in_array($st, ['online', 'connected', 'ready', 'active', 'degraded']);
                         $seenRecently = empty($r->last_seen_at) || \Carbon\Carbon::parse($r->last_seen_at)->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15)));
                         return $hasRecentHeartbeat || ($isOnline && $seenRecently);
                     })->count();

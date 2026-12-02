@@ -250,12 +250,17 @@ class DashboardController extends Controller
 
                 foreach ($dbRouters as $r) {
                     $rName = $r->name ?: ($r->router_name ?: ('Router #' . $r->id));
-                    // Use cached telemetry + recent heartbeat from DB for blazing-fast page load without blocking network calls
-                    $hasRecentHeartbeat = $r->last_seen_at && $r->last_seen_at->gt(now()->subMinutes(5));
+                    // Use cached telemetry + recent heartbeat/poll from DB for blazing-fast page load without blocking network calls
+                    $hasRecentHeartbeat = ($r->last_seen_at && $r->last_seen_at->gt(now()->subMinutes(15)))
+                        || ($r->last_polled_at && $r->last_polled_at->gt(now()->subMinutes(15)));
+                    $stLower = strtolower((string) ($r->status ?? ($r->action ?? '')));
                     $isOnline = $hasRecentHeartbeat || (
-                        ($r->status === 'online' || $r->action === 'connected') &&
+                        in_array($stLower, ['online', 'connected', 'ready', 'active', 'degraded'], true) &&
                         (empty($r->last_seen_at) || $r->last_seen_at->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15))))
                     );
+                    $latestSeen = ($r->last_polled_at && (!$r->last_seen_at || $r->last_polled_at->gt($r->last_seen_at)))
+                        ? $r->last_polled_at
+                        : $r->last_seen_at;
                     $connType = $r->vpn_ip ? 'WireGuard' : 'API';
 
                     $portRoles = is_array($r->port_roles) ? $r->port_roles : [];
@@ -287,7 +292,7 @@ class DashboardController extends Controller
                         'vpn_ip'        => $r->vpn_ip,
                         'location'      => $r->location,
                         'serial_number' => $r->serial_number,
-                        'last_seen_at'  => $r->last_seen_at ? $r->last_seen_at->diffForHumans() : null,
+                        'last_seen_at'  => $latestSeen ? $latestSeen->diffForHumans() : null,
                         'active_hs'     => $activeHs,
                         'active_ppp'    => $activePpp,
                         'active_total'  => $activeTotal,
@@ -456,6 +461,13 @@ class DashboardController extends Controller
             }
         } catch (\Throwable $e) {}
 
-        return view('dashboard', compact('results', 'customersData', 'billInformationData', 'systemOverview', 'resellerData', 'revenueReport', 'selectedYear', 'availableYears', 'hotspotOverview'));
+        // Fetch active tenant subscription for Dashboard Card 4
+        $activeSubTenantId = (int) ($user?->tenant_id ?: (session('impersonated_tenant_id') ?: (session('tenant_id') ?: 1)));
+        $tenantSubscription = [];
+        try {
+            $tenantSubscription = \App\Services\TenantSubscriptionService::getTenantSubscription($activeSubTenantId);
+        } catch (\Throwable $e) {}
+
+        return view('dashboard', compact('results', 'customersData', 'billInformationData', 'systemOverview', 'resellerData', 'revenueReport', 'selectedYear', 'availableYears', 'hotspotOverview', 'tenantSubscription'));
     }
 }
