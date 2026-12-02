@@ -97,6 +97,19 @@ Route::get('/router-hello/{token}', function (\Illuminate\Http\Request $request,
         } catch (\Throwable $actEx) {
             \Illuminate\Support\Facades\Log::warning("[RouterHello] Pending activation flush note: " . $actEx->getMessage());
         }
+
+        // Automatically sync updated captive portal templates (login.html, flogin.html, etc.) when version changes
+        try {
+            $portalVer = \App\Services\CaptivePortalTemplates::PORTAL_ASSET_VERSION;
+            $cacheKey = "router_portal_ver_{$router->id}";
+            if (\Illuminate\Support\Facades\Cache::get($cacheKey) !== $portalVer) {
+                \Illuminate\Support\Facades\Cache::put($cacheKey, $portalVer, now()->addDays(7));
+                \App\Jobs\RepairCaptivePortalJob::dispatch($router->id);
+                \Illuminate\Support\Facades\Log::info("[RouterHello] Auto-dispatched captive portal sync ({$portalVer}) for Router #{$router->id}");
+            }
+        } catch (\Throwable $portalEx) {
+            \Illuminate\Support\Facades\Log::warning("[RouterHello] Auto portal sync note: " . $portalEx->getMessage());
+        }
     }
 
     return response()->json(['status' => 'ok', 'timestamp' => now()->timestamp], 200);

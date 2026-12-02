@@ -4,6 +4,8 @@ namespace App\Services;
 
 class CaptivePortalTemplates
 {
+    public const PORTAL_ASSET_VERSION = '2026-12-02-v3-swal-clean';
+
     /**
      * Catalog of the 8 selectable captive portal templates.
      */

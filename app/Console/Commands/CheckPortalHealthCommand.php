@@ -33,6 +33,7 @@ class CheckPortalHealthCommand extends Command
             try {
                 $job = new RepairCaptivePortalJob($router->id);
                 $report = $job->handle();
+                \Illuminate\Support\Facades\Cache::put("router_portal_ver_{$router->id}", \App\Services\CaptivePortalTemplates::PORTAL_ASSET_VERSION, now()->addDays(7));
 
                 if (!empty($report['healthy'])) {
                     $healthyCount++;
