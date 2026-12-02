@@ -245,7 +245,6 @@ class CaptivePortalTemplates
             <div class="plan-card {$selectedClass}" data-id="{$pkg['id']}" data-price="{$priceAmt}" data-name="{$nameStr}" onclick="selectPlan(this, '{$pkg['id']}', '{$priceAmt}', '{$rawJsName}')" style="cursor: pointer; -webkit-tap-highlight-color: transparent;">
                 <div class="plan-top-row">
                     <span class="plan-pill-duration">{$durationStr}</span>
-                    <span class="plan-pill-speed">⚡ {$speedStr}</span>
                 </div>
                 <div class="plan-price-row">
                     <span class="plan-cur">KES</span>
@@ -280,20 +279,9 @@ CARD;
         }
         $footerLinksHtml = !empty($footerLinks) ? '<div class="footer-links">' . implode('', $footerLinks) . '</div>' : '';
 
-        // Ambient Floating Mesh Animation Background (Matched with ISP Web Pages & Login)
-        $hasMeshBg = in_array($templateKey, ['hsmart', 'midnight', 'glass', 'neon', 'voucher', 'split']);
-        $meshBackgroundHtml = $hasMeshBg
-            ? <<<MESH
-<div class="hero-mesh-wrapper" aria-hidden="true">
-    <div class="mesh-grid-pattern"></div>
-    <div class="mesh-blob mesh-blob-1"></div>
-    <div class="mesh-blob mesh-blob-2"></div>
-    <div class="mesh-blob mesh-blob-3"></div>
-    <div class="mesh-blob mesh-blob-4"></div>
-    <div class="mesh-noise-overlay"></div>
-</div>
-MESH
-            : '';
+        // Solid clean background (mesh gradient removed per UX request)
+        $hasMeshBg = false;
+        $meshBackgroundHtml = '';
 
         // Template-specific decorative badges and snowfall particles
         $snowflakesHtml = ($templateKey === 'christmas')
