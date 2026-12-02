@@ -23,6 +23,7 @@ class Router extends Model
         'provision_token_expires_at' => 'datetime',
         'last_seen_at'               => 'datetime',
         'last_polled_at'             => 'datetime',
+        'last_successful_sync_at'    => 'datetime',
         'vpn_connected_at'           => 'datetime',
         'provisioned_at'             => 'datetime',
         'network_changed_at'         => 'datetime',

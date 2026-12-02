@@ -256,14 +256,14 @@ class DashboardController extends Controller
                     $rName = $r->name ?: ($r->router_name ?: ('Router #' . $r->id));
                     // Ground-truth online check: status must not be 'offline' AND last_seen_at / last_successful_sync_at must be within 5 minutes
                     $stLower = strtolower((string) ($r->status ?? ($r->action ?? '')));
-                    $lastSuccessAt = ($r->last_successful_sync_at && (!$r->last_seen_at || $r->last_successful_sync_at->gt($r->last_seen_at)))
-                        ? $r->last_successful_sync_at
-                        : $r->last_seen_at;
+                    $seenAt = $r->last_seen_at ? Carbon::parse($r->last_seen_at) : null;
+                    $syncAt = $r->last_successful_sync_at ? Carbon::parse($r->last_successful_sync_at) : null;
+                    $lastSuccessAt = ($syncAt && (!$seenAt || $syncAt->gt($seenAt))) ? $syncAt : $seenAt;
                     $hasRecentSeen = $lastSuccessAt && $lastSuccessAt->gt(now()->subMinutes(5));
                     $isOnline = ($stLower !== 'offline') && (
                         $hasRecentSeen ||
                         in_array($stLower, ['online', 'connected', 'ready', 'active'], true) &&
-                        ($r->updated_at && $r->updated_at->gt(now()->subMinutes(5)) && empty($lastSuccessAt))
+                        ($r->updated_at && Carbon::parse($r->updated_at)->gt(now()->subMinutes(5)) && empty($lastSuccessAt))
                     );
                     $latestSeen = $lastSuccessAt;
                     $connType = $r->vpn_ip ? 'WireGuard' : 'API';
