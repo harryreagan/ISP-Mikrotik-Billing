@@ -54,9 +54,9 @@ class RouterScriptGeneratorService
             $lines[] = "# --- 2. WireGuard Management Tunnel ---";
             $lines[] = ":do {";
             $lines[] = "    :if ([:len [/interface wireguard find name=wg-hsmart]] = 0) do={";
-            $lines[] = "        /interface wireguard add name=wg-hsmart listen-port=13231 private-key=\"{$wgPrivKey}\" comment=\"HSmart VPN Tunnel\"";
+            $lines[] = "        /interface wireguard add name=wg-hsmart listen-port=13231 mtu=1360 private-key=\"{$wgPrivKey}\" comment=\"HSmart VPN Tunnel\"";
             $lines[] = "    } else={";
-            $lines[] = "        /interface wireguard set [find name=wg-hsmart] private-key=\"{$wgPrivKey}\"";
+            $lines[] = "        /interface wireguard set [find name=wg-hsmart] mtu=1360 private-key=\"{$wgPrivKey}\"";
             $lines[] = "    }";
             $lines[] = "} on-error={ :log warning \"HSmart: WireGuard interface not available on this RouterOS build\" };";
             $lines[] = "";

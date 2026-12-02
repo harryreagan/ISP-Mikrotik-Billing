@@ -184,10 +184,14 @@ class PayHeroPaymentController extends Controller
                 }
 
                 if ($sale && $sale->status === 'pending_router') {
+                    $waitSeconds = $stkTx->updated_at ? now()->diffInSeconds($stkTx->updated_at) : 0;
                     return $this->withCors(response()->json([
-                        'status'       => 'provisioning',
+                        'status'       => $waitSeconds >= 15 ? 'pending_router' : 'provisioning',
                         'voucher_code' => $code,
-                        'message'      => "Payment confirmed ({$code})! Finalizing router activation, please wait...",
+                        'password'     => $code,
+                        'message'      => $waitSeconds >= 15
+                            ? "Payment confirmed ({$code})! Router sync is finishing—tap Connect Now."
+                            : "Payment confirmed ({$code})! Finalizing router activation, please wait...",
                     ]));
                 }
 
@@ -581,6 +585,19 @@ class PayHeroPaymentController extends Controller
             }
         } catch (\Throwable $ce) {
             Log::warning('[PayHero] CollectionSummary save note: ' . $ce->getMessage());
+        }
+
+        // 5b. Sync to FreeRADIUS (radcheck/radreply) for RADIUS-enabled routers
+        try {
+            \App\Services\RadiusService::upsertUser(
+                $receipt,
+                $receipt,
+                $pkg?->getRateLimitString(),
+                $expiresAt,
+                max(1, (int) ($pkg?->shared_users ?: 1))
+            );
+        } catch (\Throwable $re) {
+            Log::warning('[PayHero] RADIUS upsert note: ' . $re->getMessage());
         }
 
         // 6. Router Provisioning (Instant or Queue via RouterPendingActivationService)

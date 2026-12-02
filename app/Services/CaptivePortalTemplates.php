@@ -718,6 +718,21 @@ SNOW
     </div>
 </div>
 
+<!-- Modal: SweetAlert-style Payment Confirmation & Loading -->
+<div id="hsmartSwalModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); z-index:1000000; align-items:center; justify-content:center; padding:18px; box-sizing:border-box;">
+    <div id="hsmartSwalCard" style="background:#ffffff; color:#0f172a; width:100%; max-width:360px; border-radius:20px; padding:28px 24px 24px; text-align:center; box-shadow:0 25px 50px -12px rgba(0,0,0,0.45); font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; animation:hsSwalPop .22s ease-out;">
+        <div id="hsmartSwalIcon" style="width:64px; height:64px; margin:0 auto 16px; display:flex; align-items:center; justify-content:center; border-radius:50%;"></div>
+        <h3 id="hsmartSwalTitle" style="margin:0 0 8px; font-size:19px; font-weight:800; color:#0f172a; line-height:1.25;">Processing...</h3>
+        <p id="hsmartSwalText" style="margin:0 0 18px; font-size:13.5px; color:#475569; line-height:1.5;"></p>
+        <div id="hsmartSwalActions" style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;"></div>
+    </div>
+</div>
+<style>
+@keyframes hsSwalSpin { to { transform: rotate(360deg); } }
+@keyframes hsSwalPop { from { opacity:0; transform:scale(0.92); } to { opacity:1; transform:scale(1); } }
+.hs-swal-spinner { width:48px; height:48px; border:4px solid #e2e8f0; border-top-color:#f97316; border-radius:50%; animation:hsSwalSpin .75s linear infinite; }
+</style>
+
 <!-- Modal: Connect TV / Device -->
 <div id="tvModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.8); z-index:999999; align-items:center; justify-content:center; padding:16px; backdrop-filter:blur(4px); box-sizing:border-box;">
     <div style="background:#ffffff; color:#0f172a; width:100%; max-width:440px; border-radius:16px; padding:22px 20px; max-height:92vh; overflow-y:auto; box-shadow:0 20px 25px -5px rgba(0,0,0,0.3); box-sizing:border-box; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
@@ -922,6 +937,36 @@ function handleVoucherSubmit(e) {
     return false;
 }
 
+function showSwalModal(type, title, htmlText, actionsHtml) {
+    const m = document.getElementById('hsmartSwalModal');
+    const ic = document.getElementById('hsmartSwalIcon');
+    const ti = document.getElementById('hsmartSwalTitle');
+    const tx = document.getElementById('hsmartSwalText');
+    const ac = document.getElementById('hsmartSwalActions');
+    if (!m) return;
+    if (type === 'loading') {
+        ic.style.background = '#fff7ed';
+        ic.innerHTML = '<div class="hs-swal-spinner"></div>';
+    } else if (type === 'success') {
+        ic.style.background = '#dcfce7';
+        ic.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    } else if (type === 'warning') {
+        ic.style.background = '#fef3c7';
+        ic.innerHTML = '<span style="font-size:30px;font-weight:800;color:#d97706;">!</span>';
+    } else {
+        ic.style.background = '#fee2e2';
+        ic.innerHTML = '<span style="font-size:28px;font-weight:800;color:#dc2626;">&times;</span>';
+    }
+    ti.innerText = title || '';
+    tx.innerHTML = htmlText || '';
+    ac.innerHTML = actionsHtml || '';
+    m.style.display = 'flex';
+}
+function closeSwalModal() {
+    const m = document.getElementById('hsmartSwalModal');
+    if (m) m.style.display = 'none';
+}
+
 function autoConnectHotspot(voucherCode, password) {
     cancelAllPendingTimers();
     const codeInput = document.getElementById('voucherCodeInput');
@@ -933,6 +978,13 @@ function autoConnectHotspot(voucherCode, password) {
 
     if (payBtn) payBtn.disabled = false;
     if (btnText) btnText.innerText = '✅ Connected! (' + voucherCode + ')';
+
+    showSwalModal(
+        'success',
+        'Payment Confirmed!',
+        'Voucher: <strong>' + voucherCode + '</strong><br>Signing your device onto Wi-Fi now...',
+        '<button type="button" onclick="document.getElementById(\'voucherLoginForm\').submit()" style="background:#16a34a;color:#fff;border:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:13.5px;cursor:pointer;">Continue to Internet &rarr;</button>'
+    );
 
     if (statusDiv) {
         statusDiv.className = 'status-msg status-success';
@@ -970,6 +1022,12 @@ function startPaymentPolling(checkoutId, merchantRef, phone) {
             clearInterval(stkPollTimer);
             if (payBtn) payBtn.disabled = false;
             if (btnText) btnText.innerText = 'Pay KES ' + selectedPlanPrice + ' via M-Pesa';
+            showSwalModal(
+                'warning',
+                'Still Waiting for Confirmation',
+                'If you already paid, enter your M-Pesa Receipt Code in the voucher box below to connect instantly.',
+                '<button type="button" onclick="closeSwalModal()" style="background:#0f172a;color:#fff;border:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;">OK</button>'
+            );
             showStatus('Still waiting for M-Pesa confirmation. If you already paid, enter your M-Pesa Receipt Code in the Voucher box below to connect instantly.', 'error');
             return;
         }
@@ -991,11 +1049,36 @@ function startPaymentPolling(checkoutId, merchantRef, phone) {
                 autoConnectHotspot(res.voucher_code, res.password || res.voucher_code);
             } else if (res.status === 'provisioning') {
                 if (btnText) btnText.innerText = 'Activating on router...';
-                showStatus('⏳ ' + (res.message || 'Payment confirmed! Activating your Wi-Fi pass on the router...'), 'success');
+                showSwalModal(
+                    'loading',
+                    'Payment Confirmed!',
+                    'Receipt: <strong>' + (res.voucher_code || '') + '</strong><br>Activating your Wi-Fi pass on the router...',
+                    ''
+                );
+            } else if (res.status === 'pending_router' && res.voucher_code) {
+                clearInterval(stkPollTimer);
+                if (payBtn) payBtn.disabled = false;
+                if (btnText) btnText.innerText = 'Connect (' + res.voucher_code + ')';
+                const cIn = document.getElementById('voucherCodeInput');
+                const pIn = document.getElementById('voucherPassInput');
+                if (cIn) cIn.value = res.voucher_code;
+                if (pIn) pIn.value = res.voucher_code;
+                showSwalModal(
+                    'success',
+                    'Payment Received!',
+                    'M-Pesa Receipt: <strong>' + res.voucher_code + '</strong><br>Router sync is finishing. Tap <strong>Connect Now</strong> below.',
+                    '<button type="button" onclick="document.getElementById(\'voucherLoginForm\').submit()" style="background:#16a34a;color:#fff;border:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:13.5px;cursor:pointer;">Connect Now &rarr;</button> <button type="button" onclick="closeSwalModal()" style="background:#e2e8f0;color:#0f172a;border:none;padding:10px 16px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;">Close</button>'
+                );
             } else if (res.status === 'failed') {
                 clearInterval(stkPollTimer);
                 if (payBtn) payBtn.disabled = false;
                 if (btnText) btnText.innerText = 'Pay KES ' + selectedPlanPrice + ' via M-Pesa';
+                showSwalModal(
+                    'error',
+                    'Payment Not Completed',
+                    res.message || 'Payment was cancelled or failed. Please try again.',
+                    '<button type="button" onclick="closeSwalModal()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;">Try Again</button>'
+                );
                 showStatus('❌ ' + (res.message || 'Payment was cancelled or failed. Please try again.'), 'error');
             }
         })
@@ -1017,10 +1100,15 @@ function handleMpesaPayment(e) {
         return;
     }
 
-    // Lock button with spinner
+    // Lock button with SweetAlert-style loading modal
     payBtn.disabled = true;
     btnText.innerText = 'Sending STK Push to ' + rawPhone + '...';
-    showStatus('⏳ Sending M-Pesa STK Push. Please check your phone...', 'success');
+    showSwalModal(
+        'loading',
+        'Sending M-Pesa Prompt',
+        'Sending payment request of <strong>KES ' + selectedPlanPrice + '</strong> to <strong>' + rawPhone + '</strong>...',
+        ''
+    );
 
     const payload = {
         plan_id: selectedPlanId,
@@ -1044,17 +1132,34 @@ function handleMpesaPayment(e) {
             const checkoutId = data.checkout_request_id || '';
             const merchantRef = data.reference || data.external_reference || checkoutId;
             btnText.innerText = '⏳ Waiting for M-Pesa PIN...';
-            showStatus('📱 STK Push sent! Enter your M-Pesa PIN on your phone. Waiting for confirmation to connect you automatically...', 'success');
+            showSwalModal(
+                'loading',
+                'Enter Your M-Pesa PIN',
+                'Check your phone (<strong>' + rawPhone + '</strong>) and enter your M-Pesa PIN to pay <strong>KES ' + selectedPlanPrice + '</strong>.<br><span style="font-size:12px;color:#64748b;">Waiting for confirmation...</span>',
+                '<button type="button" onclick="closeSwalModal()" style="background:#f1f5f9;color:#475569;border:none;padding:8px 14px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;">Hide</button>'
+            );
             startPaymentPolling(checkoutId, merchantRef, normalized);
         } else {
             payBtn.disabled = false;
             btnText.innerText = 'Pay KES ' + selectedPlanPrice + ' via M-Pesa';
+            showSwalModal(
+                'error',
+                'STK Push Failed',
+                data.message || data.CustomerMessage || 'Could not initiate M-Pesa STK Push. Please try again.',
+                '<button type="button" onclick="closeSwalModal()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;">Close</button>'
+            );
             showStatus('❌ ' + (data.message || data.CustomerMessage || 'Could not initiate M-Pesa STK Push. Please try again.'), 'error');
         }
     })
     .catch(err => {
         payBtn.disabled = false;
         btnText.innerText = 'Pay KES ' + selectedPlanPrice + ' via M-Pesa';
+        showSwalModal(
+            'error',
+            'Network Error',
+            'Could not reach the payment server. Please check your Wi-Fi connection and retry.',
+            '<button type="button" onclick="closeSwalModal()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;">Close</button>'
+        );
         showStatus('⚠️ Network error reaching payment server. Please retry.', 'error');
     });
 }
