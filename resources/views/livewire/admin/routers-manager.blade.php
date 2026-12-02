@@ -89,8 +89,13 @@
     <div class="row g-3">
         @forelse($routers as $router)
             @php
-                $isOnline = ($router->status === 'online' || $router->action === 'connected') && 
-                            (empty($router->last_seen_at) || $router->last_seen_at->gt(now()->subMinutes(15)) || ($router->updated_at && $router->updated_at->gt(now()->subMinutes(15))));
+                $lastSeen = $router->last_seen_at ? \Carbon\Carbon::parse($router->last_seen_at) : null;
+                $lastSync = $router->last_successful_sync_at ? \Carbon\Carbon::parse($router->last_successful_sync_at) : null;
+                $latest = ($lastSync && (!$lastSeen || $lastSync->gt($lastSeen))) ? $lastSync : $lastSeen;
+                $isOnline = ($latest && $latest->gt(now()->subMinutes(10))) || (
+                    ($router->status === 'online' || $router->action === 'connected') &&
+                    (empty($lastSeen) || $lastSeen->gt(now()->subMinutes(15)) || ($router->updated_at && $router->updated_at->gt(now()->subMinutes(15))))
+                );
                 $cpu = (int) ($router->cpu_load ?? 0);
                 $ram = (int) ($router->memory_load ?? 0);
             @endphp

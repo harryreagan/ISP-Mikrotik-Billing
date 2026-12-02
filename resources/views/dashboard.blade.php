@@ -123,13 +123,17 @@
                 if ($allTenantRouters->isNotEmpty()) {
                     $dbTotal = $allTenantRouters->count();
                     $dbOnline = $allTenantRouters->filter(function ($r) {
+                        $lastSeen = $r->last_seen_at ? \Carbon\Carbon::parse($r->last_seen_at) : null;
+                        $lastSync = $r->last_successful_sync_at ? \Carbon\Carbon::parse($r->last_successful_sync_at) : null;
+                        $lastSuccessAt = ($lastSync && (!$lastSeen || $lastSync->gt($lastSeen))) ? $lastSync : $lastSeen;
+                        if ($lastSuccessAt && $lastSuccessAt->gt(now()->subMinutes(10))) {
+                            return true;
+                        }
                         $st = strtolower($r->status ?? ($r->action ?? ''));
                         if ($st === 'offline') {
                             return false;
                         }
-                        $lastSuccessAt = $r->last_successful_sync_at ?: $r->last_seen_at;
-                        $seenRecently = !empty($lastSuccessAt) && \Carbon\Carbon::parse($lastSuccessAt)->gt(now()->subMinutes(5));
-                        return $seenRecently || in_array($st, ['online', 'connected', 'ready', 'active'], true);
+                        return in_array($st, ['online', 'connected', 'ready', 'active'], true);
                     })->count();
 
                     $totalRoutersCount = max($totalRoutersCount, $dbTotal);

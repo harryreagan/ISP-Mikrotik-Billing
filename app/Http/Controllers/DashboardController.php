@@ -259,9 +259,9 @@ class DashboardController extends Controller
                     $seenAt = $r->last_seen_at ? Carbon::parse($r->last_seen_at) : null;
                     $syncAt = $r->last_successful_sync_at ? Carbon::parse($r->last_successful_sync_at) : null;
                     $lastSuccessAt = ($syncAt && (!$seenAt || $syncAt->gt($seenAt))) ? $syncAt : $seenAt;
-                    $hasRecentSeen = $lastSuccessAt && $lastSuccessAt->gt(now()->subMinutes(5));
-                    $isOnline = ($stLower !== 'offline') && (
-                        $hasRecentSeen ||
+                    $hasRecentSeen = $lastSuccessAt && $lastSuccessAt->gt(now()->subMinutes(10));
+                    $isOnline = $hasRecentSeen || (
+                        ($stLower !== 'offline') &&
                         in_array($stLower, ['online', 'connected', 'ready', 'active'], true) &&
                         ($r->updated_at && Carbon::parse($r->updated_at)->gt(now()->subMinutes(5)) && empty($lastSuccessAt))
                     );

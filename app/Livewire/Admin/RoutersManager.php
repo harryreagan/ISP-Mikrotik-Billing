@@ -1543,8 +1543,14 @@ class RoutersManager extends Component
         $allTenantRouters = Router::where('tenant_id', $tenantId)->get();
         $totalRouters = $allTenantRouters->count();
         $onlineRouters = $allTenantRouters->filter(function ($r) {
+            $lastSeen = $r->last_seen_at ? \Carbon\Carbon::parse($r->last_seen_at) : null;
+            $lastSync = $r->last_successful_sync_at ? \Carbon\Carbon::parse($r->last_successful_sync_at) : null;
+            $latest = ($lastSync && (!$lastSeen || $lastSync->gt($lastSeen))) ? $lastSync : $lastSeen;
+            if ($latest && $latest->gt(now()->subMinutes(10))) {
+                return true;
+            }
             $isOnline = ($r->status === 'online' || $r->action === 'connected');
-            $seenRecently = empty($r->last_seen_at) || $r->last_seen_at->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15)));
+            $seenRecently = empty($lastSeen) || $lastSeen->gt(now()->subMinutes(15)) || ($r->updated_at && $r->updated_at->gt(now()->subMinutes(15)));
             return $isOnline && $seenRecently;
         })->count();
 

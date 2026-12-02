@@ -179,6 +179,19 @@ class PollRouterTelemetryJob implements ShouldQueue
 
     protected function handleRouterOffline(Router $router, string $reason): void
     {
+        $lastSeen = $router->last_seen_at ? \Carbon\Carbon::parse($router->last_seen_at) : null;
+        $lastSync = $router->last_successful_sync_at ? \Carbon\Carbon::parse($router->last_successful_sync_at) : null;
+        $latest = ($lastSync && (!$lastSeen || $lastSync->gt($lastSeen))) ? $lastSync : $lastSeen;
+
+        if ($latest && $latest->gt(now()->subMinutes(10))) {
+            $router->updateQuietly([
+                'status'         => 'online',
+                'last_polled_at' => now(),
+            ]);
+            Log::warning("[PollRouterTelemetryJob] API poll failed for {$router->name} ({$reason}), but router was seen " . $latest->diffForHumans() . "; keeping online.");
+            return;
+        }
+
         $router->updateQuietly([
             'status'         => 'offline',
             'last_polled_at' => now(),
