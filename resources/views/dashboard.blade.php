@@ -499,57 +499,60 @@
             </x-ui.card>
         </div>
 
-        {{-- Billing Overview: full-width, two-panel --}}
+        {{-- Recent Transactions: full-width table --}}
         <div class="col-12 d-flex flex-fill">
-            <x-ui.card :title="__('Billing overview')" :padding="false" class="w-100 overflow-hidden">
+            <x-ui.card :title="__('Recent transactions')" :padding="false" class="w-100 overflow-hidden">
                 <x-slot:actions>
-                    <x-ui.badge tone="success">{{ __('Active') }}</x-ui.badge>
-                    <x-ui.badge tone="info">{{ __('Free') }}</x-ui.badge>
-                    <x-ui.badge tone="danger">{{ __('Inactive') }}</x-ui.badge>
-                    <x-ui.badge tone="warning">{{ __('Pending') }}</x-ui.badge>
+                    <a href="{{ route('transactions') }}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-receipt me-1"></i>{{ __('View all transactions') }}
+                    </a>
                 </x-slot:actions>
-                <div class="row g-0">
-                    {{-- LEFT: Global Summary Chart (all 8 metrics) --}}
-                    <div class="col-12 col-lg-7 border-end">
-                        <div class="px-4 pt-3 pb-0">
-                            <p class="mb-0 text-muted fw-medium" style="font-size: 0.75rem;">{{ __('Global summary') }}</p>
-                        </div>
-                        <div id="billInformation" class="px-2"></div>
-                    </div>
-                    {{-- RIGHT: Per-Status Grouped Chart + Mini-tiles --}}
-                    <div class="col-12 col-lg-5 d-flex flex-column">
-                        <div class="px-4 pt-3 pb-0">
-                            <p class="mb-0 text-muted fw-medium" style="font-size: 0.75rem;">{{ __('By status') }}</p>
-                        </div>
-                        <div id="billByStatus" class="px-2" style="flex:1;"></div>
-                        {{-- Summary mini-tiles --}}
-                        <div class="row g-0 border-top">
-                            @php
-                                $tileConfig = [
-                                    'active'   => ['color'=>'#16a34a','bg'=>'#ecfdf5','icon'=>'bi-check-circle-fill'],
-                                    'free'     => ['color'=>'#0284c7','bg'=>'#f0f9ff','icon'=>'bi-gift-fill'],
-                                    'inactive' => ['color'=>'#e11d48','bg'=>'#fff1f2','icon'=>'bi-x-circle-fill'],
-                                    'pending'  => ['color'=>'#d97706','bg'=>'#fffbeb','icon'=>'bi-hourglass-split'],
-                                ];
-                            @endphp
-                            @foreach(['active','free','inactive','pending'] as $st)
-                            @php $tc = $tileConfig[$st]; $bd = $billInformationData['by_status'][$st]; @endphp
-                            <div class="col-6 p-2.5" style="border-right:{{ $loop->odd ? '1px solid rgba(226,232,240,0.7)' : 'none' }};border-bottom:{{ $loop->iteration <= 2 ? '1px solid rgba(226,232,240,0.7)' : 'none' }};">
-                                <div class="rounded-3 p-2.5" style="background:{{ $tc['bg'] }};">
-                                    <div class="d-flex align-items-center gap-1.5 mb-1">
-                                        <i class="bi {{ $tc['icon'] }}" style="color:{{ $tc['color'] }};font-size:11px;"></i>
-                                        <span class="fw-semibold" style="font-size:11px;color:{{ $tc['color'] }};text-transform:capitalize;">{{ __($st) }}</span>
-                                    </div>
-                                    <div style="font-size:11px;color:#64748b;">
-                                        <div>{{ __('Rent:') }} <strong style="color:#1e293b;">{{ number_format($bd['monthly_rent'],0) }}</strong></div>
-                                        <div>{{ __('Adv:') }} <strong style="color:#16a34a;">{{ number_format($bd['advance'],0) }}</strong></div>
-                                        <div>{{ __('Due:') }} <strong style="color:#e11d48;">{{ number_format(abs($bd['due_amount']),0) }}</strong></div>
-                                    </div>
-                                </div>
-                            </div>
-                            @endforeach
-                        </div>
-                    </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 text-nowrap" style="font-size: 0.85rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4">{{ __('Date & Time') }}</th>
+                                <th>{{ __('Subscriber / Voucher') }}</th>
+                                <th>{{ __('Phone') }}</th>
+                                <th>{{ __('Service') }}</th>
+                                <th>{{ __('Method') }}</th>
+                                <th>{{ __('Receipt / Ref') }}</th>
+                                <th class="text-end">{{ __('Amount') }}</th>
+                                <th class="pe-4 text-end">{{ __('Status') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse(($recentTransactions ?? []) as $tx)
+                                <tr>
+                                    <td class="ps-4 text-muted">{{ $tx['date'] }}</td>
+                                    <td class="fw-semibold text-dark">{{ $tx['subscriber'] }}</td>
+                                    <td class="text-muted font-monospace">{{ $tx['phone'] }}</td>
+                                    <td>
+                                        <span class="badge {{ str_contains($tx['service'], 'HOTSPOT') ? 'bg-warning-subtle text-warning' : 'bg-info-subtle text-info' }}">
+                                            {{ $tx['service'] }}
+                                        </span>
+                                    </td>
+                                    <td class="text-muted">{{ $tx['method'] }}</td>
+                                    <td class="font-monospace text-dark">{{ $tx['transaction_id'] }}</td>
+                                    <td class="text-end fw-bold text-dark">KES {{ number_format($tx['amount'], 2) }}</td>
+                                    <td class="pe-4 text-end">
+                                        @php
+                                            $isOk = in_array($tx['status'], ['paid', 'completed', 'active', 'success'], true);
+                                        @endphp
+                                        <x-ui.badge :tone="$isOk ? 'success' : 'warning'">
+                                            {{ ucfirst($tx['status']) }}
+                                        </x-ui.badge>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="8" class="text-center text-muted py-4">
+                                        <i class="bi bi-receipt-cutoff me-1"></i>{{ __('No recent transactions recorded yet.') }}
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
                 </div>
             </x-ui.card>
         </div>

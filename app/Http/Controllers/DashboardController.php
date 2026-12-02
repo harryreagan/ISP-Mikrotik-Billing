@@ -473,6 +473,50 @@ class DashboardController extends Controller
             $tenantSubscription = \App\Services\TenantSubscriptionService::getTenantSubscription($activeSubTenantId);
         } catch (\Throwable $e) {}
 
-        return view('dashboard', compact('results', 'customersData', 'billInformationData', 'systemOverview', 'resellerData', 'revenueReport', 'selectedYear', 'availableYears', 'hotspotOverview', 'tenantSubscription'));
+        // Fetch recent transactions (CollectionSummary + HotspotSale fallback) for Dashboard
+        $recentTransactions = collect();
+        try {
+            if (Schema::hasTable('collection_summaries')) {
+                $recentTransactions = CollectionSummary::withoutGlobalScopes()
+                    ->where('tenant_id', $activeSubTenantId)
+                    ->orderByDesc('collection_date')
+                    ->orderByDesc('id')
+                    ->limit(10)
+                    ->get()
+                    ->map(function ($tx) {
+                        return [
+                            'date'           => $tx->collection_date ? Carbon::parse($tx->collection_date)->timezone('Africa/Nairobi')->format('M d, H:i') : ($tx->created_at ? Carbon::parse($tx->created_at)->timezone('Africa/Nairobi')->format('M d, H:i') : '-'),
+                            'subscriber'     => $tx->subscriber_name ?: ($tx->customer_collection_unique_id ?: ($tx->phone ?: '-')),
+                            'phone'          => $tx->phone ?: '-',
+                            'service'        => strtoupper((string) ($tx->service_type ?: ($tx->payment_type ?: 'PPPoE'))),
+                            'method'         => ucfirst((string) ($tx->payment_method ?: ($tx->payment_type ?: 'M-Pesa'))),
+                            'transaction_id' => $tx->transaction_id ?: ('INV-' . ($tx->invoice_no ?: $tx->id)),
+                            'amount'         => (float) $tx->collection_amount,
+                            'status'         => strtolower((string) ($tx->payment_status ?: 'paid')),
+                        ];
+                    });
+            }
+            if ($recentTransactions->isEmpty() && Schema::hasTable('hotspot_sales')) {
+                $recentTransactions = HotspotSale::withoutGlobalScopes()
+                    ->where('tenant_id', $activeSubTenantId)
+                    ->latest('id')
+                    ->limit(10)
+                    ->get()
+                    ->map(function ($hs) {
+                        return [
+                            'date'           => $hs->created_at ? Carbon::parse($hs->created_at)->timezone('Africa/Nairobi')->format('M d, H:i') : '-',
+                            'subscriber'     => $hs->voucher_code ?: ($hs->username ?: ($hs->phone ?: '-')),
+                            'phone'          => $hs->phone ?: '-',
+                            'service'        => 'HOTSPOT',
+                            'method'         => ucfirst((string) ($hs->payment_method ?: 'M-Pesa')),
+                            'transaction_id' => $hs->voucher_code ?: ('HS-' . $hs->id),
+                            'amount'         => (float) $hs->amount,
+                            'status'         => strtolower((string) ($hs->status ?: 'completed')),
+                        ];
+                    });
+            }
+        } catch (\Throwable $e) {}
+
+        return view('dashboard', compact('results', 'customersData', 'billInformationData', 'systemOverview', 'resellerData', 'revenueReport', 'selectedYear', 'availableYears', 'hotspotOverview', 'tenantSubscription', 'recentTransactions'));
     }
 }
