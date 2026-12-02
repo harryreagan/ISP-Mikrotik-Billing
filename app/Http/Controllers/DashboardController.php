@@ -240,10 +240,14 @@ class DashboardController extends Controller
         // Ensure all routers configured for THIS tenant (both online and offline) are listed with their telemetry
         try {
             if (Schema::hasTable('routers')) {
-                $tenantId = $user?->tenant_id ?: (session('tenant_id') ?: ($isSuperAdmin ? 1 : 0));
+                $tenantId = (int) ($user?->tenant_id ?: (session('impersonated_tenant_id') ?: (session('tenant_id') ?: ($isSuperAdmin ? 1 : 0))));
 
-                $dbRouters = \App\Models\Router::where('tenant_id', $tenantId)
-                    ->whereNotIn('status', ['pending', 'onboarding'])
+                $dbRouters = \App\Models\Router::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->whereNull('deleted_at')
+                    ->where(function ($q) {
+                        $q->whereNull('status')->orWhereNotIn('status', ['pending', 'onboarding']);
+                    })
                     ->orderByRaw("CASE WHEN status = 'online' THEN 0 ELSE 1 END")
                     ->orderBy('name')
                     ->get();
