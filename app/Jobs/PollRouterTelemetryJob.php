@@ -30,7 +30,10 @@ class PollRouterTelemetryJob implements ShouldQueue
 
         foreach ($tenants as $tenantId) {
             \App\Services\Tenant\TenantContext::runWithTenant((int) $tenantId, function () {
-                $routers = Router::where('deleted_at', null)->get();
+                $routers = Router::whereNull('deleted_at')
+                    ->orderByRaw("CASE WHEN status = 'online' THEN 0 ELSE 1 END")
+                    ->orderByDesc('last_seen_at')
+                    ->get();
                 foreach ($routers as $router) {
                     $this->pollRouter($router);
                 }
@@ -50,7 +53,7 @@ class PollRouterTelemetryJob implements ShouldQueue
         $pass = $this->decryptRouterPassword($router->api_password ?: $router->password);
 
         try {
-            $api = new MikrotikApiService($host, $port, $user, $pass, 10);
+            $api = new MikrotikApiService($host, $port, $user, $pass, 5);
 
             // 1. Resource query (CPU, Memory, Uptime, Version, Board)
             $res = $api->executeCommand('/system/resource/print');
