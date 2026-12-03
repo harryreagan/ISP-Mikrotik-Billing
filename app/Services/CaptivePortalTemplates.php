@@ -3457,7 +3457,6 @@ HTML;
         $uploadedFiles = [];
         $hasFlash = false;
 
-        // Detect flash/hotspot directory and remove stale HTML files so RouterOS overwrites cleanly
         try {
             $existingFiles = $api->executeCommand('/file/print');
             if (is_array($existingFiles)) {
@@ -3465,30 +3464,33 @@ HTML;
                     $efName = $ef['name'] ?? '';
                     if ($efName === 'flash/hotspot' && ($ef['type'] ?? '') === 'directory') {
                         $hasFlash = true;
-                    }
-                }
-                foreach ($existingFiles as $ef) {
-                    $efName = $ef['name'] ?? '';
-                    foreach (array_keys($portalFiles) as $pfKey) {
-                        if ($efName === "hotspot/{$pfKey}" || $efName === "flash/hotspot/{$pfKey}") {
-                            try {
-                                $api->executeCommand('/file/remove', [], ['.id' => $ef['.id']]);
-                            } catch (\Throwable $re) {}
-                        }
+                        break;
                     }
                 }
             }
         } catch (\Throwable $e) {}
 
         $cacheBust = time();
+        $baseUrl = rtrim(config('app.url') ?: 'https://isp.hsmart.co.ke', '/');
         foreach ($portalFiles as $fileName => $fileContent) {
             if (strlen($fileContent) < 3800) {
                 try {
-                    $api->executeCommand('/file/add', [
+                    // Remove only this file if it already exists, then add small file inline
+                    if (isset($existingFiles) && is_array($existingFiles)) {
+                        foreach ($existingFiles as $ef) {
+                            $efName = $ef['name'] ?? '';
+                            if ($efName === "hotspot/{$fileName}" || $efName === "flash/hotspot/{$fileName}") {
+                                $api->executeCommand('/file/remove', [], ['.id' => $ef['.id']]);
+                            }
+                        }
+                    }
+                    $addRes = $api->executeCommand('/file/add', [
                         'name'     => "hotspot/{$fileName}",
                         'contents' => $fileContent,
                     ]);
-                    $uploadedFiles[] = "hotspot/{$fileName}";
+                    if (!is_string($addRes) || !str_starts_with($addRes, 'Error:')) {
+                        $uploadedFiles[] = "hotspot/{$fileName}";
+                    }
                     if ($hasFlash) {
                         $api->executeCommand('/file/add', [
                             'name'     => "flash/hotspot/{$fileName}",
@@ -3499,25 +3501,29 @@ HTML;
                 } catch (\Throwable $ae) {}
             }
 
-            $fetchUrl = "http://isp.hsmart.co.ke/provision/hotspot-portal/{$router->id}/{$fileName}?v={$cacheBust}";
+            // Large file (e.g. login.html): overwrite in-place via /tool/fetch HTTPS (never delete working file first!)
+            $fetchUrl = "{$baseUrl}/provision/hotspot-portal/{$router->id}/{$fileName}?v={$cacheBust}";
             try {
-                $fastApi = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 4);
-                $fastApi->executeCommand('/tool/fetch', [
-                    'url'      => $fetchUrl,
-                    'dst-path' => "hotspot/{$fileName}",
-                    'mode'     => 'http',
+                $fetchRes = $api->executeCommand('/tool/fetch', [
+                    'url'               => $fetchUrl,
+                    'dst-path'          => "hotspot/{$fileName}",
+                    'check-certificate' => 'no',
                 ]);
-                $uploadedFiles[] = "hotspot/{$fileName}";
+                if (is_string($fetchRes) && str_starts_with($fetchRes, 'Error:')) {
+                    \Illuminate\Support\Facades\Log::warning("Portal file {$fileName} fetch error on {$router->name}: {$fetchRes}");
+                } else {
+                    $uploadedFiles[] = "hotspot/{$fileName}";
+                }
 
                 if ($hasFlash) {
-                    $fastApi->executeCommand('/tool/fetch', [
-                        'url'      => $fetchUrl,
-                        'dst-path' => "flash/hotspot/{$fileName}",
-                        'mode'     => 'http',
+                    $api->executeCommand('/tool/fetch', [
+                        'url'               => $fetchUrl,
+                        'dst-path'          => "flash/hotspot/{$fileName}",
+                        'check-certificate' => 'no',
                     ]);
                 }
             } catch (\Throwable $fe) {
-                \Illuminate\Support\Facades\Log::warning("Portal file {$fileName} fast-sync error on {$router->name}: " . $fe->getMessage());
+                \Illuminate\Support\Facades\Log::warning("Portal file {$fileName} sync error on {$router->name}: " . $fe->getMessage());
             }
         }
 
