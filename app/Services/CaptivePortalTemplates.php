@@ -2823,7 +2823,7 @@ HTML;
             throw new \RuntimeException("Router {$router->name} has no IP or VPN IP configured.");
         }
 
-        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 15);
+        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 30);
 
         $tenantId = (int) ($router->tenant_id ?: 1);
         $brandName = 'HSmart WiFi';
@@ -3452,7 +3452,7 @@ HTML;
             throw new \RuntimeException("Router {$router->name} has no IP or VPN IP configured.");
         }
 
-        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 15);
+        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 30);
         $portalFiles = self::generateRouterPortalFiles($router);
         $uploadedFiles = [];
         $hasFlash = false;
@@ -3511,6 +3511,10 @@ HTML;
                 ]);
                 if (is_string($fetchRes) && str_starts_with($fetchRes, 'Error:')) {
                     \Illuminate\Support\Facades\Log::warning("Portal file {$fileName} fetch error on {$router->name}: {$fetchRes}");
+                    if (str_contains($fetchRes, 'timed_out')) {
+                        try { $api->close(); } catch (\Throwable $ce) {}
+                        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 30);
+                    }
                 } else {
                     $uploadedFiles[] = "hotspot/{$fileName}";
                 }
@@ -3596,6 +3600,8 @@ HTML;
                 }
             }
         } catch (\Throwable $e) {}
+
+        try { $api->close(); } catch (\Throwable $e) {}
 
         return [
             'success'        => true,

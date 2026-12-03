@@ -44,6 +44,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 
         // Reflect name/email updates to Tenant & Super Admin Hub if applicable
         try {
+            $tenant = null;
             if ($user->tenant_id) {
                 $tenant = \App\Models\Tenant::find($user->tenant_id);
                 if ($tenant && (empty($tenant->email) || strtolower($tenant->email) === strtolower($user->email))) {
@@ -51,7 +52,12 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
                 }
             }
             if (config('hub.enabled') && config('hub.key')) {
-                app(\App\Services\HubConnector\HubSyncService::class)->sendHeartbeat();
+                app(\App\Services\HubConnector\HubSyncService::class)->sendHeartbeat([
+                    'tenant_id'    => $user->tenant_id,
+                    'name'         => $tenant?->name ?? $input['name'],
+                    'contact_name' => $input['name'],
+                    'email'        => $input['email'],
+                ]);
             }
         } catch (\Throwable $e) {}
     }

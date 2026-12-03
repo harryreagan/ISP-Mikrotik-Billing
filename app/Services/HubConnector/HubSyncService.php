@@ -23,7 +23,7 @@ class HubSyncService
     /**
      * Send heartbeat to Hub (called every 60s)
      */
-    public function sendHeartbeat(): array
+    public function sendHeartbeat(?array $profileUpdate = null): array
     {
         $appVersion = config('app.version', '1.0.0');
 
@@ -45,6 +45,10 @@ class HubSyncService
                 'users_online' => $onlineUsers,
             ],
         ];
+
+        if (!empty($profileUpdate)) {
+            $payload['profile'] = $profileUpdate;
+        }
 
         $response = $this->client->send('POST', '/api/hub/v1/heartbeat', $payload);
 
