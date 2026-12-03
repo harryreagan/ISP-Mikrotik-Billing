@@ -73,11 +73,17 @@ Route::get('/router-hello/{token}', function (\Illuminate\Http\Request $request,
     if ($router) {
         $incomingIp = $request->header('CF-Connecting-IP')
             ?: ($request->header('X-Forwarded-For') ? trim(explode(',', $request->header('X-Forwarded-For'))[0]) : $request->ip());
+        $pendingReboot = (bool) \Illuminate\Support\Facades\Cache::pull("router_pending_reboot_{$router->id}");
+
         $updates = [
-            'status'           => 'online',
+            'status'           => $pendingReboot ? 'rebooting' : 'online',
             'last_seen_at'     => now(),
             'vpn_connected_at' => $router->vpn_connected_at ?: now(),
         ];
+        if ($pendingReboot || $router->status === 'rebooting') {
+            $updates['uptime'] = '0s';
+            $updates['last_successful_sync_at'] = now();
+        }
 
         // Network Move Detection: router moved to a new public IP or LAN (ignoring Cloudflare proxy edge hops)
         if (!empty($incomingIp)) {
@@ -109,6 +115,10 @@ Route::get('/router-hello/{token}', function (\Illuminate\Http\Request $request,
             }
         } catch (\Throwable $portalEx) {
             \Illuminate\Support\Facades\Log::warning("[RouterHello] Auto portal sync note: " . $portalEx->getMessage());
+        }
+        if ($pendingReboot) {
+            \Illuminate\Support\Facades\Log::warning("[RouterHello] Delivering queued remote reboot command to Router #{$router->id} ({$router->name})");
+            return response()->json(['status' => 'ok', 'reboot' => true, 'timestamp' => now()->timestamp], 200);
         }
     }
 

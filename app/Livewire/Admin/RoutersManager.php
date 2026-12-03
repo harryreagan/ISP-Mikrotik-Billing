@@ -337,17 +337,30 @@ class RoutersManager extends Component
             }
         }
 
+        $api = null;
         try {
-            $api = new MikrotikApiService($host, $port, $user, $pass, 5);
+            $api = new MikrotikApiService($host, $port, $user, $pass, 15);
             $api->executeCommand('/system/reboot');
 
+            \Illuminate\Support\Facades\Cache::forget("router_pending_reboot_{$router->id}");
             $router->updateQuietly([
                 'status' => 'rebooting',
+                'uptime' => '0s',
             ]);
 
-            session()->flash('success', "Reboot signal sent to router {$router->name}. It will come back online shortly.");
+            session()->flash('success', "Reboot signal sent to router {$router->name}. It will come back online shortly and restart uptime.");
         } catch (\Throwable $e) {
-            session()->flash('error', "Reboot failed for router {$router->name}: " . $e->getMessage());
+            \Illuminate\Support\Facades\Cache::put("router_pending_reboot_{$router->id}", true, now()->addMinutes(15));
+            $router->updateQuietly([
+                'status' => 'rebooting',
+                'uptime' => '0s',
+            ]);
+
+            session()->flash('success', "Direct API unreachable for {$router->name} ({$e->getMessage()}) — remote reboot queued and will execute automatically on its next 60s heartbeat check-in.");
+        } finally {
+            if ($api) {
+                try { $api->close(); } catch (\Throwable $ce) {}
+            }
         }
     }
 

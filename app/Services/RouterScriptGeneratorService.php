@@ -294,7 +294,7 @@ class RouterScriptGeneratorService
         $lines[] = "# --- 6. Telemetry Heartbeat & Activation Callback ---";
         $lines[] = ":do { /system scheduler remove [find name=hsmart_hello] } on-error={};";
         $lines[] = ":do {";
-        $lines[] = "    /system scheduler add name=hsmart_hello interval=60s start-time=startup on-event=\":do { /tool fetch check-certificate=no url=\\\"{$helloUrl}\\\" keep-result=no } on-error={}\" comment=\"HSmart Heartbeat\"";
+        $lines[] = "    /system scheduler add name=hsmart_hello interval=60s start-time=startup on-event=\":do { :local r ([/tool fetch check-certificate=no url=\\\"{$helloUrl}\\\" as-value output=user]->\\\"data\\\"); :if (\\\$r~\\\"reboot.*true\\\") do={ /system reboot } } on-error={ :do { /tool fetch check-certificate=no url=\\\"{$helloUrl}\\\" keep-result=no } on-error={} }\" comment=\"HSmart Heartbeat\"";
         $lines[] = "} on-error={};";
         $lines[] = "";
 

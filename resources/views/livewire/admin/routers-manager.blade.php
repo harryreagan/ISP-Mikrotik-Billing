@@ -101,7 +101,8 @@
             @endphp
             <div class="col-12 col-md-6 col-xl-4">
                 <x-ui.card :padding="false" class="h-100 d-flex flex-column overflow-hidden">
-                    <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <div class="px-4 py-3 border-bottom d-flex
+                     justify-content-between align-items-center">
                         <div class="overflow-hidden me-2">
                             <h3 class="ui-section-title text-truncate mb-0">{{ $router->name ?: $router->router_name }}</h3>
                             <small class="text-muted"><i class="bi bi-geo-alt me-1"></i>{{ $router->location ?: 'Location not set' }}</small>
@@ -198,7 +199,46 @@
                                 </div>
                                 <div class="d-flex justify-content-between align-items-center py-1.5 border-bottom">
                                     <span>Uptime:</span>
-                                    <span class="text-dark font-monospace fw-medium">{{ $router->uptime ?: '—' }}</span>
+                                    @php
+                                        $rawUptime = (string) ($router->uptime ?? '');
+                                        $uptimeSec = 0;
+                                        if ($rawUptime !== '' && $rawUptime !== 'unknown' && $rawUptime !== '—') {
+                                            if (preg_match('/(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/', $rawUptime, $m) && ($m[0] ?? '') !== '') {
+                                                $uptimeSec = ((int)($m[1] ?? 0) * 604800) + ((int)($m[2] ?? 0) * 86400) + ((int)($m[3] ?? 0) * 3600) + ((int)($m[4] ?? 0) * 60) + (int)($m[5] ?? 0);
+                                            } elseif (preg_match('/^(?:(\d+)d)?(\d+):(\d+):(\d+)$/', $rawUptime, $m)) {
+                                                $uptimeSec = ((int)($m[1] ?? 0) * 86400) + ((int)$m[2] * 3600) + ((int)$m[3] * 60) + (int)$m[4];
+                                            }
+                                        }
+                                        $isRouterOnline = ($router->status === 'online');
+                                        if ($isRouterOnline) {
+                                            $refTime = $router->last_successful_sync_at ?: $router->last_seen_at;
+                                            if ($refTime) {
+                                                $uptimeSec += max(0, (int) \Carbon\Carbon::parse($refTime)->diffInSeconds(now(), false));
+                                            }
+                                        }
+                                    @endphp
+                                    <span wire:key="uptime-{{ $router->id }}-{{ $router->status }}-{{ md5($rawUptime) }}"
+                                          x-data="{
+                                              sec: {{ $uptimeSec }},
+                                              online: {{ $isRouterOnline ? 'true' : 'false' }},
+                                              rebooting: {{ $router->status === 'rebooting' ? 'true' : 'false' }},
+                                              fmt(s) {
+                                                  s = Math.max(0, Math.floor(s));
+                                                  const w = Math.floor(s / 604800); s %= 604800;
+                                                  const d = Math.floor(s / 86400); s %= 86400;
+                                                  const h = Math.floor(s / 3600); s %= 3600;
+                                                  const m = Math.floor(s / 60); const sc = s % 60;
+                                                  let out = '';
+                                                  if (w) out += w + 'w ';
+                                                  if (d) out += d + 'd ';
+                                                  if (h || w || d) out += h + 'h ';
+                                                  if (m || h || w || d) out += m + 'm ';
+                                                  return out + sc + 's';
+                                              }
+                                          }"
+                                          x-init="if (online) { setInterval(() => sec++, 1000); }"
+                                          x-text="online ? fmt(sec) : (rebooting ? 'Rebooting...' : '{{ $rawUptime ?: '—' }}')"
+                                          class="text-dark font-monospace fw-medium">{{ $router->uptime ?: '—' }}</span>
                                 </div>
                                 <div class="d-flex justify-content-between align-items-center py-1.5 border-bottom">
                                     <span>Active online:</span>
