@@ -76,7 +76,7 @@ class RepairCaptivePortalJob implements ShouldQueue
 
         // Connect with strict 5-second timeout
         try {
-            $api = new MikrotikApiService($host, $port, $user, $pass, 5);
+            $api = new MikrotikApiService($host, $port, $user, $pass, 15);
         } catch (\Throwable $e) {
             $report['healthy'] = false;
             $report['checks']['reachability'] = [

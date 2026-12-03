@@ -14,7 +14,7 @@ class MikrotikApiService
     public function __construct($host, $port, $username, $password, int $timeout = 8)
     {
         try {
-            $effectiveTimeout = max($timeout, 8);
+            $effectiveTimeout = max($timeout, 12);
             $targetPort = (int) ($port ?: 8728);
 
             $attempts = 2;

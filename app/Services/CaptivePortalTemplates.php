@@ -3452,7 +3452,7 @@ HTML;
             throw new \RuntimeException("Router {$router->name} has no IP or VPN IP configured.");
         }
 
-        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 5);
+        $api = new \App\Services\MikrotikApiService($host, $port, $user, $pass, 15);
         $portalFiles = self::generateRouterPortalFiles($router);
         $uploadedFiles = [];
         $hasFlash = false;
